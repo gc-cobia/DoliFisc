@@ -1,0 +1,89 @@
+---
+name: dolifisc
+description: >-
+  Use this skill when developing DoliFisc: checking Dolibarr core
+  APIs/conventions, bootstrapping and refreshing the local Dolibarr reference
+  in dev/, running local code checks (php -l, PHPStan, Biome for JS/CSS),
+  running the module in the local test lab (dev/lab/: Dolibarr + DoliFisc,
+  no containers), or building the release zip (dev/packager.sh).
+---
+
+# DoliFisc Development & Local References
+
+Local development references live under `dev/` at the repository root (gitignored and excluded from release zips by `dev/packager.sh`):
+
+- `dev/dolibarr/` — Latest stable non-dev Dolibarr release from GitHub (also exposes official Dolibarr skills via `.agents/skills.json`).
+
+## Bootstrap or Refresh the Reference
+
+Before relying on the local reference in a task (or after a fresh `git clone`), run from the repository root:
+
+```bash
+python3 dev/setup/sync-refs.py --if-older-than 7d
+```
+
+- When `dev/dolibarr/` exists and is less than 7 days old, this reads only local metadata (`.sync-meta.json`) and exits immediately with zero network calls.
+- Otherwise it downloads the reference or checks for a newer release.
+
+Manual options:
+- Check and update immediately regardless of age: `python3 dev/setup/sync-refs.py`
+- Pin a Dolibarr tag if needed: `python3 dev/setup/sync-refs.py --dolibarr-version 24.0.4`.
+- Force re-download: add `--force`.
+
+Note: After bootstrapping `dev/dolibarr/` on a fresh clone, start a new conversation if you need `.agents/skills.json` to load the newly downloaded Dolibarr skills (`skill-doli-devmodule`, `skill-doli-dev`, `skill-doli-code-review`, `skill-doli-translation`, `skill-doli-test-*`).
+
+## Local Code Checks (PHP CLI, PHPStan, Biome)
+
+No system PHP or Node is required: the dev tooling installs its own, under gitignored folders excluded from release zips.
+
+```bash
+dev/setup/fetch-php.sh    # static PHP CLI into dev/php/ (latest; --version 8.2.30 to test the 8.2 minimum)
+dev/setup/fetch-tools.sh  # PHPStan, Biome and MariaDB (for the lab) into dev/tools/ (pinned versions, SHA256 checked
+                          # before use); name tools to limit it, e.g. `fetch-tools.sh phpstan biome` skips the 435 MB MariaDB download
+dev/php/php -l <file>     # PHP syntax check
+dev/checks/phpstan.sh     # PHP static analysis (needs dev/dolibarr/ from sync-refs.py)
+dev/checks/biome.sh       # JavaScript (js/) and CSS (css/) lint
+```
+
+- `dev/checks/phpstan.neon` analyses every PHP file of the repository except `dev/`, at level 5, for every supported PHP version, 8.2 to 8.5 (`phpVersion` range; raise `max` when a new PHP version comes out); Dolibarr sources are scanned only to resolve symbols.
+- Known errors live in `dev/checks/phpstan-baseline.neon` (empty for now), so `dev/checks/phpstan.sh` reports only new ones: run it after changing PHP code and fix what it reports. Never add new entries to the baseline to silence an error; after fixing baselined errors, shrink it with `dev/checks/phpstan.sh --generate-baseline`.
+- `dev/checks/biome.jsonc` uses Biome's recommended rules plus `noUndeclaredVariables` (only `$`/`jQuery` are declared globals), with a few style-only rules turned off; formatting is disabled. Run `dev/checks/biome.sh` after changing JS or CSS: it fails on any warning or error: fix what it reports. Do not reformat files or disable rules to silence a finding.
+
+## Local Test Lab (`dev/lab/`)
+
+A disposable Dolibarr with DoliFisc enabled, to check behaviour in a real instance. It uses no containers and installs nothing system-wide: MariaDB from `dev/tools/mariadb/` and the PHP built-in server (`dev/php/php -S`), both run as the current user and listen on 127.0.0.1 only. Use it to verify changes in a running Dolibarr instead of setting up podman/docker.
+
+```bash
+dev/lab/up.sh            # start; first run installs everything (~20 s)
+dev/lab/up.sh --reset    # stop, delete dev/lab/var/ and reinstall from scratch
+dev/lab/down.sh          # stop (data is kept in dev/lab/var/)
+```
+
+- Prerequisites: `dev/setup/fetch-php.sh`, `dev/setup/fetch-tools.sh mariadb`, `python3 dev/setup/sync-refs.py` (the lab copies `dev/dolibarr/`). `up.sh` says which one is missing.
+- URL `http://127.0.0.1:8094`, login `admin` / `admin`. Overrides: `LAB_HTTP_PORT`, `LAB_DB_PORT` (33307), `LAB_LANG` (fr_FR), `LAB_ADMIN_LOGIN`, `LAB_ADMIN_PASS`. The default ports differ from the QontoSync lab, so both can run side by side.
+- The lab company is French (country FR, currency EUR).
+- **DoliFisc is a copy, not a link**: `up.sh` copies the working tree into `dev/lab/var/dolibarr/htdocs/custom/dolifisc/` (same exclusions as `dev/packager.sh`). **Re-run `dev/lab/up.sh` after every code change** before testing; it only recopies the module and restarts what is stopped. Never edit files under `dev/lab/var/`: they are overwritten and are not the source.
+- `up.sh` activates `modDoliFisc` (and the modules it depends on) once `core/modules/modDoliFisc.class.php` exists; before that, it sets up Dolibarr without it.
+- Dolibarr is copied once, at install. To test a newer mirror after `sync-refs.py`, use `up.sh --reset`.
+- `up.sh` is idempotent: each step is skipped when already done, so it is always safe to run.
+- Logs in `dev/lab/var/log/`: `php-error.log` (PHP errors and warnings of web requests, empty when all is well: check it after testing a page), `php-server.log` (requests), `mariadb.log`, `dolibarr-install.log`, `configure.log`.
+- Database: `dev/tools/mariadb/bin/mariadb --no-defaults -h127.0.0.1 -P33307 -udolibarr -p"$(cat dev/lab/var/db-password)" dolibarr` (tables prefixed `llx_`).
+- HTTP checks with curl: fetch the login form token, post it, then reuse the cookie jar:
+  ```bash
+  J=$(mktemp); B=http://127.0.0.1:8094
+  T=$(curl -s -c "$J" -b "$J" "$B/index.php" | grep -o 'name="token" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"//')
+  curl -s -c "$J" -b "$J" -o /dev/null --data-urlencode "token=$T" -d "actionlogin=login&loginfunction=loginfunction&username=admin&password=admin" "$B/index.php"
+  curl -s -b "$J" -o /dev/null -w "%{http_code}\n" "$B/custom/dolifisc/index.php"
+  ```
+- Run module code from the CLI against the lab: `dev/php/php -d curl.cainfo=dev/lab/var/run/ca-bundle.pem script.php` (the script requires `dev/lab/var/dolibarr/htdocs/master.inc.php`).
+- It runs the PHP of `dev/php/` (latest by default). To test the 8.2 minimum: `dev/setup/fetch-php.sh --version 8.2.30`, then `dev/lab/down.sh && dev/lab/up.sh` (this replaces the PHP used by the code checks too).
+- Stop the lab with `dev/lab/down.sh` when your task is done, unless the user wants it kept running.
+- Not available on arm64 (MariaDB publishes no arm64 Linux archive).
+
+## Release Zip
+
+`dev/packager.sh` builds `dev/module_dolifisc-<version>.zip` from the current commit (`git archive HEAD`), reading the version from `core/modules/modDoliFisc.class.php`. It refuses a dirty working tree and checks that `VERSION` names an existing tag. It strips `.agents/`, `.claude/`, `AGENTS.md`, `.gitignore`, `VERSION`, `dev/` and `docs/`.
+
+## How to Use the Dolibarr Reference
+
+- Inspect `dev/dolibarr/htdocs/` for core classes, hooks, triggers, module descriptor patterns (`core/modules/DolibarrModules.class.php`, `modulebuilder/template/`) and accounting/tax APIs matching the latest stable release.

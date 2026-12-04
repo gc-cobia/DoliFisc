@@ -1,0 +1,59 @@
+# Configuration PHPStan du module DoliFisc.
+#
+# Prérequis : dev/setup/fetch-php.sh (PHP CLI), dev/setup/fetch-tools.sh (PHPStan) et python3 dev/setup/sync-refs.py
+# (sources de Dolibarr dans dev/dolibarr/).
+#
+# Lancement : dev/checks/phpstan.sh (fixe la limite mémoire et vérifie les prérequis).
+#
+# Les erreurs déjà connues sont listées dans dev/checks/phpstan-baseline.neon : l'analyse ne signale que les
+# nouvelles. Après avoir corrigé des erreurs de la baseline, la régénérer (elle ne doit que rétrécir) :
+#   dev/checks/phpstan.sh --generate-baseline
+#
+# Les chemins sont relatifs à ce fichier (dev/checks/). Tout le dépôt est analysé, sauf dev/ (outillage et
+# références). Les sources de Dolibarr ne sont pas analysées : elles servent seulement à connaître les classes, fonctions et constantes appelées par le module.
+includes:
+    - phpstan-baseline.neon
+
+parameters:
+    level: 5
+    # Toutes les versions de PHP supportées, de la minimale du module (8.2) à la dernière (8.5, celle de
+    # dev/setup/fetch-php.sh par défaut) : signale aussi bien une fonction ou une syntaxe absente de PHP 8.2 qu'un
+    # comportement qui change ou disparaît dans une version plus récente. Monter « max » à chaque nouvelle version de PHP.
+    phpVersion:
+        min: 80200
+        max: 80599
+    tmpDir: ../.tmp-phpstan # cache, ignoré par git (dev/.tmp-*)
+    fileExtensions:
+        - php
+    paths:
+        - ../..
+    bootstrapFiles:
+        - phpstan-bootstrap.php
+    scanDirectories:
+        - ../dolibarr/htdocs
+    excludePaths:
+        # Outillage de dev/ (scripts du lab, références téléchargées) : jamais analysé comme code du module
+        analyse:
+            - ../../dev/*
+        analyseAndScan:
+            - ../dolibarr/htdocs/custom/*
+            - ../dolibarr/htdocs/install/*
+            # Repli pour un PHP sans extension json : ses json_encode()/json_decode() à 1 et 2 paramètres
+            # masqueraient les fonctions natives de PHP. Le module n'utilise pas les dol_json_*() de ce fichier.
+            - ../dolibarr/htdocs/core/lib/json.lib.php
+    # Valeurs propres à chaque installation : PHPStan ne doit pas se fier aux valeurs de phpstan-bootstrap.php
+    dynamicConstantNames:
+        - DOL_DOCUMENT_ROOT
+        - DOL_URL_ROOT
+        - DOL_DATA_ROOT
+    ignoreErrors:
+        # Objets globaux créés par main.inc.php (pages) et hérités de la page appelante (templates tpl/)
+        -
+            message: '#^Variable \$(langs|db|conf|user|hookmanager|mysoc|form) might not be defined\.$#'
+            identifier: variable.undefined
+            reportUnmatched: false # pas d'erreur tant que le module n'a pas de page
+        # Recherche de main.inc.php à plusieurs profondeurs : seul l'un des chemins existe dans une installation
+        -
+            message: '#^Path in include\(\) "(\.\./)+main\.inc\.php" is not a file or it does not exist\.$#'
+            identifier: include.fileNotFound
+            reportUnmatched: false
