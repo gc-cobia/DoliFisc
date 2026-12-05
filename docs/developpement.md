@@ -45,7 +45,7 @@ dev/lab/up.sh                    # labo (à relancer après chaque modification)
 dev/tests/run.sh seed            # jeu de données (2026-02 à 2026-05)
 dev/tests/run.sh integration     # montants attendus, états, créations simultanées ; supprime les déclarations du labo, active la comptabilité
 dev/tests/run.sh http            # pages, actions, jetons, droits, téléchargement
-dev/lab/down.sh
+dev/lab/down.sh                  # arrête le labo depuis n'importe quel environnement ; un surveillant l'arrête aussi après LAB_IDLE_TIMEOUT s sans requête (4 h par défaut, 0 pour désactiver)
 ```
 
 `seed` ne crée les données qu'une fois : après une modification de `seed.php`, repartir d'un labo neuf (`dev/lab/up.sh --reset`, qui efface le labo). `http` suppose un labo fraîchement passé par `integration`. Après les tests, `dev/lab/var/log/php-error.log` doit être vide.

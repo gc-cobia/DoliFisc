@@ -56,11 +56,13 @@ A disposable Dolibarr with DoliFisc enabled, to check behaviour in a real instan
 ```bash
 dev/lab/up.sh            # start; first run installs everything (~20 s)
 dev/lab/up.sh --reset    # stop, delete dev/lab/var/ and reinstall from scratch
-dev/lab/down.sh          # stop (data is kept in dev/lab/var/)
+dev/lab/up.sh --import dump.sql.gz  # reset, then load a production MariaDB/MySQL dump, sanitized (lib/sanitize.sql), with autologin
+dev/lab/down.sh          # stop, from any environment (data is kept in dev/lab/var/)
 ```
 
 - Prerequisites: `dev/setup/fetch-php.sh`, `dev/setup/fetch-tools.sh mariadb`, `python3 dev/setup/sync-refs.py` (the lab copies `dev/dolibarr/`). `up.sh` says which one is missing.
-- URL `http://127.0.0.1:8094`, login `admin` / `admin`. Overrides: `LAB_HTTP_PORT`, `LAB_DB_PORT` (33307), `LAB_LANG` (fr_FR), `LAB_ADMIN_LOGIN`, `LAB_ADMIN_PASS`. The default ports differ from the QontoSync lab, so both can run side by side.
+- URL `http://127.0.0.1:8094`, login `admin` / `admin`. Overrides: `LAB_HTTP_PORT`, `LAB_DB_PORT` (33307), `LAB_LANG` (fr_FR), `LAB_ADMIN_LOGIN`, `LAB_ADMIN_PASS`, `LAB_IDLE_TIMEOUT` (14400). The default ports differ from the QontoSync lab, so both can run side by side.
+- An imported dump holds real personal data: print only structure, settings and aggregates. Add any new external-facing module to `lib/sanitize.sql`.
 - The lab company is French (country FR, currency EUR).
 - **DoliFisc is a copy, not a link**: `up.sh` copies the working tree into `dev/lab/var/dolibarr/htdocs/custom/dolifisc/` (same exclusions as `dev/packager.sh`). **Re-run `dev/lab/up.sh` after every code change** before testing; it only recopies the module and restarts what is stopped. Never edit files under `dev/lab/var/`: they are overwritten and are not the source.
 - `up.sh` activates `modDoliFisc` (and the modules it depends on) once `core/modules/modDoliFisc.class.php` exists; before that, it sets up Dolibarr without it.
@@ -77,6 +79,10 @@ dev/lab/down.sh          # stop (data is kept in dev/lab/var/)
   ```
 - Run module code from the CLI against the lab: `dev/php/php -d curl.cainfo=dev/lab/var/run/ca-bundle.pem script.php` (the script requires `dev/lab/var/dolibarr/htdocs/master.inc.php`).
 - It runs the PHP of `dev/php/` (latest by default). To test the 8.2 minimum: `dev/setup/fetch-php.sh --version 8.2.30`, then `dev/lab/down.sh && dev/lab/up.sh` (this replaces the PHP used by the code checks too).
+- **Stopping works from any environment.** VS Code runs as a Flatpak: processes started in its terminal (or by Claude Code) live in another PID namespace than those started in a normal host terminal, while the filesystem and the 127.0.0.1 ports are shared. So `up.sh` also starts a small watcher (`dev/lab/lib/watch.sh`, log `dev/lab/var/log/watch.log`) in the same namespace as the lab. `down.sh` creates `dev/lab/var/run/stop`; the watcher (checks every 2 s) then stops the web server and MariaDB, removes the PID files and exits. `down.sh` also stops what it can see itself (PID files, MariaDB through its shared socket) and says "Lab arrêté" only once the ports are really closed.
+- **Idle auto-stop**: every web request touches `dev/lab/var/run/last-request` (`lib/server-prepend.php`); the watcher stops the lab when that file is older than `LAB_IDLE_TIMEOUT` seconds (default 14400 = 4 h, `0` disables; read when `up.sh` starts the watcher: `LAB_IDLE_TIMEOUT=600 dev/lab/up.sh`). The reason of any stop is in `watch.log`. If the lab stopped by itself, just run `up.sh` again.
+- **If `down.sh` fails** (exit 1, "Le lab répond encore sur le(s) port(s) ..."): the lab runs in another environment without a watcher (e.g. started by an older `up.sh`), and its PIDs are invisible from here. Do not delete PID files; ask the user to run in a terminal of the host machine `ss -ltnp | grep -E ':(8094|33307)'` then `kill <pid>` (no `kill -9` first). `ss`, `fuser` and `lsof` are not available inside the Flatpak sandbox: probe ports with bash `/dev/tcp` or curl.
+- `up.sh` on a lab already running from another environment (ports answer, PIDs invisible) starts no second instance, never a second MariaDB on the same data, and says so; the module copy and the PHP CLI configuration still run.
 - Stop the lab with `dev/lab/down.sh` when your task is done, unless the user wants it kept running.
 - Not available on arm64 (MariaDB publishes no arm64 Linux archive).
 
