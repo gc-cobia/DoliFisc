@@ -3,6 +3,7 @@
     {
       "path": "dev/dolibarr/.agents/skills",
       "exclude": [
+        "skill-doli-auto-pr-process",
         "skill-doli-github",
         "skill-doli-upmerge",
         "skill-doli-website-edit"

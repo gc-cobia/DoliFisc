@@ -3,7 +3,8 @@ name: dolifisc
 description: >-
   Use this skill when developing DoliFisc: checking Dolibarr core
   APIs/conventions, bootstrapping and refreshing the local Dolibarr reference
-  in dev/, running local code checks (php -l, PHPStan, Biome for JS/CSS),
+  in dev/, running local code checks (php -l, PHPStan, Biome for JS/CSS) and
+  the module tests (dev/tests/run.sh),
   running the module in the local test lab (dev/lab/: Dolibarr + DoliFisc,
   no containers), inspecting how lab pages render in a headless browser
   (dev/lab/browse.sh: screenshots, JS console and HTTP errors), or building the release zip (dev/packager.sh).
@@ -44,12 +45,26 @@ dev/setup/fetch-tools.sh  # PHPStan, Biome, MariaDB (for the lab) and the headle
                           # MariaDB download, `fetch-tools.sh browser` installs only the browser
 dev/php/php -l <file>     # PHP syntax check
 dev/checks/phpstan.sh     # PHP static analysis (needs dev/dolibarr/ from sync-refs.py)
-dev/checks/biome.sh       # JavaScript (js/) and CSS (css/) lint
+dev/checks/biome.sh       # JavaScript (js/) and CSS (css/) lint (nothing to check while these folders do not exist)
 ```
 
 - `dev/checks/phpstan.neon` analyses every PHP file of the repository except `dev/`, at level 5, for every supported PHP version, 8.2 to 8.5 (`phpVersion` range; raise `max` when a new PHP version comes out); Dolibarr sources are scanned only to resolve symbols.
 - Known errors live in `dev/checks/phpstan-baseline.neon` (empty for now), so `dev/checks/phpstan.sh` reports only new ones: run it after changing PHP code and fix what it reports. Never add new entries to the baseline to silence an error; after fixing baselined errors, shrink it with `dev/checks/phpstan.sh --generate-baseline`.
 - `dev/checks/biome.jsonc` uses Biome's recommended rules plus `noUndeclaredVariables` (only `$`/`jQuery` are declared globals), with a few style-only rules turned off; formatting is disabled. Run `dev/checks/biome.sh` after changing JS or CSS: it fails on any warning or error: fix what it reports. Do not reformat files or disable rules to silence a finding.
+
+## Tests (`dev/tests/run.sh`)
+
+```bash
+dev/tests/run.sh unit         # pure functions, no lab: run after changing calculation, periods or forms
+dev/tests/run.sh lang         # translation keys used and defined, no lab: run after changing langs/ or a trans() call
+dev/tests/run.sh seed         # lab: test data set (third parties, invoices, users...)
+dev/tests/run.sh integration  # lab, after seed: expected amounts and statuses; DELETES every declaration of the lab
+dev/tests/run.sh http         # lab, after integration: pages, actions, tokens, permissions
+dev/tests/run.sh pdf <folder> # lab: PDFs with every box filled, for the visual check of the positions
+```
+
+- `seed`, `integration` and `http` write to the lab database: **never run them, nor `all` (the default), on a lab holding an imported dump** (see below). Use a second lab.
+- Details (order, fresh lab, rendering PDFs to PNG): `docs/developpement.md`. These are plain PHP and Python scripts, not PHPUnit or Hurl: ignore `skill-doli-test-*`.
 
 ## Local Test Lab (`dev/lab/`)
 
@@ -64,15 +79,26 @@ dev/lab/down.sh          # stop, from any environment (data is kept in dev/lab/v
 
 - Prerequisites: `dev/setup/fetch-php.sh`, `dev/setup/fetch-tools.sh mariadb`, `python3 dev/setup/sync-refs.py` (the lab copies `dev/dolibarr/`). `up.sh` says which one is missing.
 - URL `http://127.0.0.1:8094`, login `admin` / `admin`. Overrides: `LAB_HTTP_PORT`, `LAB_DB_PORT` (33307), `LAB_LANG` (fr_FR), `LAB_ADMIN_LOGIN`, `LAB_ADMIN_PASS`, `LAB_IDLE_TIMEOUT` (14400). The default ports differ from the QontoSync lab, so both can run side by side.
-- An imported dump holds real personal data: print only structure, settings and aggregates. Add any new external-facing module to `lib/sanitize.sql`.
+- **Imported production dump**: `dev/lab/var/db-prefix` exists only when the lab was filled with `up.sh --import`. Check it before any action other than plain `up.sh` / `down.sh`. If it exists:
+  - never run `up.sh --reset`, `up.sh --import` or the lab tests without the user's explicit agreement: they destroy or alter the imported data;
+  - the data is real and personal: print only structure, settings and aggregates;
+  - use a second lab for tests and screenshots (next point).
+- **Second lab**, leaving the main one untouched (other ports, copy of the working tree, shared tools). `<dir>` is a new empty folder with a short path, outside the repository:
+  ```bash
+  tar --exclude=./.git --exclude=./dev/lab/var --exclude=./dev/dolibarr --exclude=./dev/tools --exclude=./dev/php -cf - . | tar -x -C <dir>
+  for d in dolibarr tools php; do ln -s "$PWD/dev/$d" "<dir>/dev/$d"; done
+  cd <dir> && export LAB_HTTP_PORT=8194 LAB_DB_PORT=33407   # same ports for up.sh, browse.sh, the tests and down.sh
+  dev/lab/up.sh                                             # redo the tar after a code change; dev/lab/down.sh, then delete <dir>
+  ```
+- Add any new external-facing module to `lib/sanitize.sql`.
 - The lab company is French (country FR, currency EUR).
 - **DoliFisc is a copy, not a link**: `up.sh` copies the working tree into `dev/lab/var/dolibarr/htdocs/custom/dolifisc/` (same exclusions as `dev/packager.sh`). **Re-run `dev/lab/up.sh` after every code change** before testing; it only recopies the module and restarts what is stopped. Never edit files under `dev/lab/var/`: they are overwritten and are not the source.
 - `up.sh` activates `modDoliFisc` (and the modules it depends on) once `core/modules/modDoliFisc.class.php` exists; before that, it sets up Dolibarr without it.
-- Dolibarr is copied once, at install. To test a newer mirror after `sync-refs.py`, use `up.sh --reset`.
-- `up.sh` is idempotent: each step is skipped when already done, so it is always safe to run.
+- Dolibarr is copied once, at install. To test a newer mirror after `sync-refs.py`, use `up.sh --reset` (or a second lab if a dump was imported).
+- `up.sh` without options is idempotent: each step is skipped when already done, so it is always safe to run.
 - Logs in `dev/lab/var/log/`: `php-error.log` (PHP errors and warnings of web requests, empty when all is well: check it after testing a page), `php-server.log` (requests), `mariadb.log`, `dolibarr-install.log`, `configure.log`.
-- Database: `dev/tools/mariadb/bin/mariadb --no-defaults -h127.0.0.1 -P33307 -udolibarr -p"$(cat dev/lab/var/db-password)" dolibarr` (tables prefixed `llx_`).
-- HTTP checks with curl: fetch the login form token, post it, then reuse the cookie jar:
+- Database: `dev/tools/mariadb/bin/mariadb --no-defaults -h127.0.0.1 -P33307 -udolibarr -p"$(cat dev/lab/var/db-password)" dolibarr` (tables prefixed `llx_`, or by the content of `dev/lab/var/db-prefix` after an import).
+- HTTP checks with curl (an imported lab logs in automatically: skip the login): fetch the login form token, post it, then reuse the cookie jar:
   ```bash
   J=$(mktemp); B=http://127.0.0.1:8094
   T=$(curl -s -c "$J" -b "$J" "$B/index.php" | grep -o 'name="token" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"//')
@@ -94,9 +120,9 @@ Use it to **see** what a lab page looks like and to catch front-end errors, afte
 
 - Install: `dev/setup/fetch-tools.sh browser` (`chrome-headless-shell` from Chrome for Testing in `dev/tools/chrome-headless-shell/`, a standalone Python from python-build-standalone in `dev/tools/python/`, Playwright in the venv `dev/tools/playwright/` built on that Python, and Liberation fonts in `dev/tools/fonts/` only when the system has no font; all pinned and SHA256 checked; Playwright downloads no browser). The lab must be running (`dev/lab/up.sh`, re-run after code changes); `browse.sh` says so when it is not.
 - **Not fully self-contained**, unlike PHP and Biome: it does not depend on the system Python, but Chromium needs glibc 2.28+, system shared libraries (NSS, GLib, ATK, X11/xcb, libgbm, ALSA, libudev...; no display needed) and `tar`/`gzip`. These cannot be downloaded. `fetch-tools.sh browser` checks them at every run (even when already installed): it lists missing libraries with the Fedora `dnf` command, installs the Liberation fonts when the system has none, and starts Chromium once. When the browser fails, run it and report its diagnosis to the user: never install system packages yourself. `browse.sh` refuses to start when a library is missing or when the venv is broken (re-run `fetch-tools.sh browser`).
-- **Imported production dump** (`up.sh --import`): pages hold real personal data. Do not read screenshots, `--text` or `--html` of business pages (third parties, invoices, declarations...): keep to settings pages, or use `--no-shot` with `--eval` on structure only. For visual checks, prefer a lab without imported data.
+- **Imported production dump** (`up.sh --import`): pages hold real personal data. Do not read screenshots, `--text` or `--html` of business pages (third parties, invoices, declarations...): keep to settings pages, or use `--no-shot` with `--eval` on structure only. For visual checks, use a second lab (see above).
 - Chromium runs with `--no-sandbox` (Playwright default; user namespaces are often unavailable, e.g. in Flatpak): only open lab pages or trusted URLs with it.
-- It logs in as `admin` (session kept in `dev/lab/var/browser/`), opens the page, waits until no request has been pending for 500 ms (AJAX included, 10 s max), runs the actions in command-line order, takes a screenshot into `dev/lab/var/screenshots/<page>.png`, and prints every problem seen: `console.error`/`console.warning`, uncaught JS exceptions, failed requests, HTTP ≥ 400 responses, new lines of `dev/lab/var/log/php-error.log`. Exit 0 when the page displayed (even with problems), 1 on a timeout or navigation error (then `screenshots/error.png` shows the state).
+- It logs in as `admin` when the login form shows up (session kept in `dev/lab/var/browser/`), opens the page, waits until no request has been pending for 500 ms (AJAX included, 10 s max), runs the actions in command-line order, takes a screenshot into `dev/lab/var/screenshots/<page>.png`, and prints every problem seen: `console.error`/`console.warning`, uncaught JS exceptions, failed requests, HTTP ≥ 400 responses, new lines of `dev/lab/var/log/php-error.log`. Exit 0 when the page displayed (even with problems), 1 on a timeout or navigation error (then `screenshots/error.png` shows the state).
 
 ```bash
 dev/lab/browse.sh custom/dolifisc/index.php                              # screenshot + problem report
