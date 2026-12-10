@@ -9,6 +9,7 @@ require __DIR__.'/lib/assert.php';
 $root = dirname(__DIR__, 2);
 require $root.'/class/classifier.class.php';
 require $root.'/class/forms/registry.class.php';
+require $root.'/class/entries.class.php';
 
 $defined = array();
 foreach (file($root.'/langs/fr_FR/dolifisc.lang', FILE_IGNORE_NEW_LINES) as $number => $line) {
@@ -38,7 +39,7 @@ foreach ($files as $file) {
 	}
 }
 // Class names, and prefixes completed at run time (listed below)
-$ignored = '/^(DoliFisc|DoliFisc(Actions|Aggregator|Calculator|Classifier|Collector|Consistency|Declaration_?|Exigibility|Form|Form3310A|Form3514|Form3519|FormCA3|FormCA12|FormCA12A|TaxForm|Forms|Periods|Pdf|Settings)|DoliFisc(Anomaly|Error|Warning|Level_|Mode_|Target_|Direction_|RuleType_|IfDirection_|Regime_|Tax_|Sub|SubVehicle_|(3310A|3514|3519|CA3|CA12|CA12A)_|CA3_C))$/';
+$ignored = '/^(DoliFisc|DoliFisc(Actions|Aggregator|Calculator|Classifier|Collector|Consistency|Declaration_?|Exigibility|Form|Form3310A|Form3514|Form3519|FormCA3|FormCA12|FormCA12A|TaxForm|Entries|Forms|Periods|Settings)|DoliFisc(Anomaly|Error|Warning|Level_|Mode_|Target_|Direction_|Entry_|RuleType_|IfDirection_|Regime_|Tax_|Sub|SubVehicle_|(3310A|3514|3519|CA3|CA12|CA12A)_|CA3_C))$/';
 foreach ($used as $key => $path) {
 	if (!preg_match($ignored, $key) || $key === 'DoliFiscDeclaration' || $key === 'DoliFiscForm') {
 		check(isset($defined[$key]), 'missing key '.$key.' ('.$path.')');
@@ -65,9 +66,9 @@ foreach (array('classifier', 'collector') as $name) {
 }
 array_push($expected, 'DoliFiscAnomalyUnknownRate', 'DoliFiscAnomalyImportNotSimplified');
 // Blocking errors ($errors[] or returned by check()) and warnings of the forms
-foreach (array_merge(glob($root.'/class/forms/*.class.php'), array($root.'/class/declaration.class.php')) as $path) {
+foreach (array_merge(glob($root.'/class/forms/*.class.php'), array($root.'/class/declaration.class.php', $root.'/class/entries.class.php')) as $path) {
 	$code = file_get_contents($path);
-	preg_match_all("/\$(errors|warnings)\[\] = array\('code' => '([A-Za-z0-9]+)'/", $code, $matches, PREG_SET_ORDER);
+	preg_match_all("/\\\$(errors|warnings)\[[^\n]*\] = array\('code' => '([A-Za-z0-9]+)'/", $code, $matches, PREG_SET_ORDER);
 	preg_match_all("/return array\(array\('code' => '([A-Za-z0-9]+)'/", $code, $returned);
 	foreach ($matches as $match) {
 		$expected[] = ($match[1] === 'errors' ? 'DoliFiscError' : 'DoliFiscWarning').$match[2];
@@ -76,6 +77,10 @@ foreach (array_merge(glob($root.'/class/forms/*.class.php'), array($root.'/class
 		$expected[] = (in_array($found, array('NoRefundAmount'), true) ? 'DoliFiscError' : 'DoliFiscWarning').$found;
 	}
 }
+foreach (array_keys(DoliFiscEntries::ROLES) as $role) {
+	$expected[] = 'DoliFiscEntry_'.$role;
+}
+$expected = array_merge($expected, array_keys(DoliFiscSettings::ACCOUNTS));
 foreach (array('normal', 'simplified', 'agricultural') as $regime) {
 	$expected[] = 'DoliFiscRegime_'.$regime;
 }

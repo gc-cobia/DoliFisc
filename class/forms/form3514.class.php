@@ -22,7 +22,6 @@ class DoliFiscForm3514 extends DoliFiscForm
 	public $code = '3514';
 	public $number = '3514-SD';
 	public $vintage = 2015;
-	public $pdfFile = '3514-sd.pdf';
 	public $label = 'DoliFiscForm3514';
 	public $refPrefix = '3514';
 	public $sources = array('CA12', '3514');
@@ -42,47 +41,37 @@ class DoliFiscForm3514 extends DoliFiscForm
 	public function getSections(): array
 	{
 		return array(
-			'header' => 'DoliFiscSectionHeader',
 			'instalment' => 'DoliFiscSectionInstalment',
-			'refund' => 'DoliFiscSectionAssetRefund',
-			'payment' => 'DoliFiscSectionPayment'
+			'refund' => 'DoliFiscSectionAssetRefund'
 		);
 	}
 
 	/**
 	 * @param string                $key     Field
 	 * @param string                $section Section
-	 * @param float                 $top     Top of the row
-	 * @param float                 $bottom  Bottom of the row
 	 * @param array<string,mixed>   $extra   Other properties
 	 * @return array<string,mixed>
 	 */
-	private function row(string $key, string $section, float $top, float $bottom, array $extra = array()): array
+	private function row(string $key, string $section, array $extra = array()): array
 	{
-		return $this->field('amount', $section, $key, 'DoliFisc3514_'.$key, $this->cell(2, 460.0, 573.0, $top, $bottom), $extra);
+		return $this->field('amount', $section, $key, 'DoliFisc3514_'.$key, $extra);
 	}
 
 	protected function defineFields(): array
 	{
 		$f = array();
-		foreach (array('CDI' => array(217.0, 250.0), 'CODE_SERVICE' => array(252.0, 292.0), 'REGIME' => array(294.0, 339.0)) as $key => $x) {
-			$f[$key] = $this->field('text', 'header', '', 'DoliFisc3514_'.$key, array(1, $x[0], $x[1], 295.5, 'C'), array('max' => 8));
-		}
-		$f['ETAB_ADDRESS'] = $this->field('text', 'header', '', 'DoliFisc3514_ETAB_ADDRESS', array(1, 30.0, 206.0, 215.0, 'L', 241.0), array('multiline' => true));
+		$f['01'] = $this->row('01', 'instalment');
+		$f['02'] = $this->row('02', 'instalment');
+		$f['03'] = $this->row('03', 'instalment', array('formula' => $this->sum(array('01'), array('02'))));
+		$f['04'] = $this->field('check', 'instalment', '04', 'DoliFisc3514_04');
 
-		$f['01'] = $this->row('01', 'instalment', 111.0, 136.0);
-		$f['02'] = $this->row('02', 'instalment', 136.0, 171.0);
-		$f['03'] = $this->row('03', 'instalment', 171.0, 194.0, array('formula' => $this->sum(array('01'), array('02'))));
-		$f['04'] = $this->field('check', 'instalment', '04', 'DoliFisc3514_04', array(2, 485.1, 209.35));
+		// Mention required by the form when no instalment is due
+		$f['CORR'] = $this->field('text', 'instalment', '', 'DoliFiscCorrespondence', array('multiline' => true));
 
-		$f['05'] = $this->row('05', 'refund', 250.0, 275.0, array('source' => array('05', 'vat')));
-		$f['06'] = $this->row('06', 'refund', 275.0, 300.0, array('source' => array('06', 'vat')));
-		$f['07'] = $this->row('07', 'refund', 300.0, 326.0, array('formula' => $this->sum(array('06'), array('05'))));
-		$f['08'] = $this->row('08', 'refund', 326.0, 374.0);
-
-		$f['PAY_VIR'] = $this->field('check', 'payment', '', 'DoliFiscPayTransfer', array(1, 195.55, 753.85));
-		$f['PAY_IMP'] = $this->field('check', 'payment', '', 'DoliFiscPayImputation', array(1, 195.55, 766.85));
-		$f['CORR'] = $this->field('text', 'payment', '', 'DoliFiscCorrespondence', array(1, 30.0, 570.0, 595.0, 'L', 690.0), array('multiline' => true));
+		$f['05'] = $this->row('05', 'refund', array('source' => array('05', 'vat')));
+		$f['06'] = $this->row('06', 'refund', array('source' => array('06', 'vat')));
+		$f['07'] = $this->row('07', 'refund', array('formula' => $this->sum(array('06'), array('05'))));
+		$f['08'] = $this->row('08', 'refund');
 
 		return $f;
 	}
@@ -174,11 +163,6 @@ class DoliFiscForm3514 extends DoliFiscForm
 		return $errors;
 	}
 
-	public function printZero(): array
-	{
-		return array('03');
-	}
-
 	public function amountDue(array $values): int
 	{
 		return (int) ($values['03'] ?? 0);
@@ -189,11 +173,6 @@ class DoliFiscForm3514 extends DoliFiscForm
 		return (int) ($values['07'] ?? 0);
 	}
 
-	public function defaults(array $values, array $context): array
-	{
-		return $this->paymentDefaults($this->amountDue($values), $context);
-	}
-
 	public function periodWarnings(string $start, string $end): array
 	{
 		$warnings = parent::periodWarnings($start, $end);
@@ -201,22 +180,5 @@ class DoliFiscForm3514 extends DoliFiscForm
 			$warnings[] = array('code' => 'SimplifiedAbolished', 'params' => array());
 		}
 		return $warnings;
-	}
-
-	public function getHeaderPositions(): array
-	{
-		return array(
-			'deadline' => array(1, 138.0, 185.0, 141.0, 'C'),
-			'sie_address' => array(1, 240.0, 552.0, 118.0, 'L', 180.0),
-			'company_block' => array(1, 240.0, 552.0, 188.0, 'L', 250.0),
-			'sie_code' => array(1, 24.0, 111.0, 295.5, 'C'),
-			'dossier' => array(1, 115.0, 189.0, 295.5, 'C'),
-			'dossier_key' => array(1, 193.0, 214.0, 295.5, 'C'),
-			'vat_siret' => array('page' => 1, 'baseline' => 307.5, 'centers' => array(58.5, 73.05, 87.35, 101.65, 116.15, 130.45, 144.95, 159.4, 173.5, 188.0, 202.75, 217.05, 231.55, 246.15, 260.3, 274.6, 288.6, 302.25)),
-			'sign_date' => array(1, 48.0, 135.0, 719.8),
-			// Under the printed "Signature :", beside the telephone
-			'sign_name' => array(1, 143.0, 214.0, 731.1, 'rows' => array(0.0, 7.0)),
-			'phone' => array(1, 68.0, 134.0, 731.1)
-		);
 	}
 }

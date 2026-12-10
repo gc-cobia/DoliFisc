@@ -14,8 +14,8 @@ require_once __DIR__.'/calculator.class.php';
 require_once __DIR__.'/aggregator.class.php';
 require_once __DIR__.'/collector.class.php';
 require_once __DIR__.'/settings.class.php';
-require_once __DIR__.'/pdf.class.php';
 require_once __DIR__.'/periods.class.php';
+require_once __DIR__.'/entries.class.php';
 
 /**
  * A tax declaration prepared by the module. Permissions are checked by the calling page.
@@ -587,16 +587,10 @@ class DoliFiscDeclaration extends CommonObject
 		$carry = $this->computed['carry'] ?? array();
 		$result = DoliFiscCalculator::calculate($form, $this->computed['buckets'] ?? array(), $this->manual, $carry);
 
-		// Payment and signature boxes
+		// Boxes deduced from the final values
 		$values = $result['values'];
 		$computed = $result['computed'];
-		$defaults = $form->defaults($values, array(
-			'payment_mode' => getDolGlobalString('DOLIFISC_PAYMENT_MODE', 'transfer'),
-			'identity' => !empty($this->computed['identity']) ? $this->computed['identity'] : DoliFiscSettings::identity(),
-			'period_start' => $this->period_start,
-			'period_end' => $this->period_end,
-			'sign_date' => (string) ($this->computed['sign_date'] ?? '')
-		));
+		$defaults = $form->defaults($values, array('period_start' => $this->period_start, 'period_end' => $this->period_end));
 		foreach ($defaults as $field => $default) {
 			if (array_key_exists($field, $values)) {
 				$computed[$field] = $default;
@@ -723,13 +717,12 @@ class DoliFiscDeclaration extends CommonObject
 	}
 
 	/**
-	 * Validates the declaration: it is frozen, and its final PDF is generated.
+	 * Validates the declaration: it is frozen.
 	 *
-	 * @param User      $user  User
-	 * @param Translate $langs Language of the messages
+	 * @param User $user User
 	 * @return int 1 or -1 on error
 	 */
-	public function validate($user, $langs)
+	public function validate($user)
 	{
 		if ((int) $this->status !== self::STATUS_DRAFT) {
 			$this->error = 'DoliFiscErrorNotDraft';
@@ -754,15 +747,13 @@ class DoliFiscDeclaration extends CommonObject
 		$this->status = self::STATUS_VALIDATED;
 		$this->date_validation = dol_now();
 		$this->fk_user_valid = (int) $user->id;
-		// The identification and the deadline of a validated declaration no longer follow the setup
-		$this->computed['identity'] = DoliFiscSettings::identity();
-		$this->computed['sign_date'] = dol_print_date($this->date_validation, '%d/%m/%Y');
+		// The deadline of a validated declaration no longer follows the setup
 		$this->computed['deadline'] = $this->setupDeadline();
 		$this->computeValues();
-		if ($this->save($user) < 0 || $this->writePdf($langs) < 0) {
+		if ($this->save($user) < 0) {
 			$this->db->rollback();
 			$this->status = self::STATUS_DRAFT;
-			unset($this->computed['identity'], $this->computed['sign_date'], $this->computed['deadline']);
+			unset($this->computed['deadline']);
 			return -1;
 		}
 		$this->db->commit();
@@ -784,17 +775,26 @@ class DoliFiscDeclaration extends CommonObject
 			$this->db->rollback();
 			return -1;
 		}
+		try {
+			$posted = isModEnabled('accounting') && (new DoliFiscEntries($this->db, $this))->fetchLines();
+		} catch (RuntimeException $exception) {
+			$this->db->rollback();
+			return $this->databaseError(__METHOD__);
+		}
+		if ($posted) {
+			$this->db->rollback();
+			$this->error = 'DoliFiscErrorEntriesExist';
+			return -1;
+		}
 		$this->status = self::STATUS_DRAFT;
 		$this->date_validation = '';
 		$this->fk_user_valid = null;
-		unset($this->computed['identity'], $this->computed['sign_date'], $this->computed['deadline']);
+		unset($this->computed['deadline']);
 		$this->computeValues();
 		if ($this->save($user) < 0) {
 			$this->db->rollback();
 			return -1;
 		}
-		// The PDF without watermark must not survive: removed while the row is still locked
-		$this->deletePdf();
 		$this->db->commit();
 		return 1;
 	}
@@ -823,6 +823,60 @@ class DoliFiscDeclaration extends CommonObject
 		$this->date_filed = $date;
 		if ($this->save($user) < 0) {
 			$this->db->rollback();
+			return -1;
+		}
+		$this->db->commit();
+		return 1;
+	}
+
+	/**
+	 * Writes the accounting entry of a validated or filed declaration.
+	 *
+	 * @param User $user User
+	 * @return int 1 or -1 on error
+	 */
+	public function createEntries($user)
+	{
+		return $this->changeEntries(static function (DoliFiscEntries $entries) use ($user) {
+			return $entries->create($user);
+		});
+	}
+
+	/**
+	 * Deletes the accounting entry.
+	 *
+	 * @return int 1 or -1 on error
+	 */
+	public function deleteEntries()
+	{
+		return $this->changeEntries(static function (DoliFiscEntries $entries) {
+			return $entries->remove();
+		});
+	}
+
+	/**
+	 * @param callable(DoliFiscEntries):int $change Change of the entry of the locked declaration
+	 * @return int 1 or -1 on error
+	 */
+	private function changeEntries(callable $change)
+	{
+		if ((int) $this->status === self::STATUS_DRAFT) {
+			$this->error = 'DoliFiscErrorEntriesDraft';
+			return -1;
+		}
+		if (!DoliFiscEntries::isAvailable($this)) {
+			$this->error = 'DoliFiscErrorEntriesForm';
+			return -1;
+		}
+		$this->db->begin();
+		if ($this->lock() < 0) {
+			$this->db->rollback();
+			return -1;
+		}
+		$entries = new DoliFiscEntries($this->db, $this);
+		if ($change($entries) < 0) {
+			$this->db->rollback();
+			$this->error = $entries->error;
 			return -1;
 		}
 		$this->db->commit();
@@ -918,91 +972,6 @@ class DoliFiscDeclaration extends CommonObject
 		$root = $conf->dolifisc->multidir_output[$this->entity] ?? $conf->dolifisc->dir_output;
 		$name = dol_sanitizeFileName((string) $this->ref);
 		return ($root && $name !== '') ? $root.'/'.$name : '';
-	}
-
-	/**
-	 * @return string Full path of the PDF
-	 */
-	public function pdfPath()
-	{
-		return $this->documentDir().'/'.dol_sanitizeFileName((string) $this->ref).'.pdf';
-	}
-
-	/**
-	 * @return void
-	 */
-	private function deletePdf()
-	{
-		require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
-		if (is_file($this->pdfPath())) {
-			dol_delete_file($this->pdfPath(), 0, 0, 0, null, false, 0);
-		}
-	}
-
-	/**
-	 * Generates again the PDF of a draft, with its watermark. The final PDF is only written by the
-	 * validation: it can never be rewritten afterwards.
-	 *
-	 * @param Translate $langs Language
-	 * @return int 1 or -1 on error
-	 */
-	public function generatePdf($langs)
-	{
-		if ((int) $this->status !== self::STATUS_DRAFT) {
-			$this->error = 'DoliFiscErrorNotDraft';
-			return -1;
-		}
-		$this->db->begin();
-		if ($this->lock() < 0 || $this->writePdf($langs) < 0) {
-			$this->db->rollback();
-			return -1;
-		}
-		$this->db->commit();
-		return 1;
-	}
-
-	/**
-	 * Writes the filled CERFA. A draft carries a watermark.
-	 *
-	 * @param Translate $langs Language
-	 * @return int 1 or -1 on error
-	 */
-	private function writePdf($langs)
-	{
-		require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
-
-		$dir = $this->documentDir();
-		if ($dir === '' || dol_mkdir($dir) < 0) {
-			$this->error = 'DoliFiscErrorDirectory';
-			return -1;
-		}
-		$draft = (int) $this->status === self::STATUS_DRAFT;
-		$identity = (!$draft && !empty($this->computed['identity'])) ? $this->computed['identity'] : DoliFiscSettings::identity();
-		try {
-			$pdf = new DoliFiscPdf($this->getForm());
-			$pdf->generate(
-				$this->pdfPath(),
-				$this->computed['values'] ?? array(),
-				$identity,
-				array(
-					'start' => $this->period_start,
-					'end' => $this->period_end,
-					'sign_date' => $draft ? '' : (string) ($this->computed['sign_date'] ?? ''),
-					'period_code' => self::periodCode($this->period_start, $this->period_end),
-					'period_label' => DoliFiscPeriods::label($this->period_start, $this->period_end),
-					'deadline' => implode('/', array_reverse(explode('-', $this->deadline())))
-				),
-				$draft ? $langs->transnoentitiesnoconv('DoliFiscDraftWatermark') : ''
-			);
-		} catch (Exception $exception) {
-			// Free text: no line break or control character (C0, C1, U+2028, U+2029), limited length
-			$reason = preg_replace('/(?:[\x00-\x1F\x7F]|\xC2[\x80-\x9F]|\xE2\x80[\xA8\xA9])+/', ' ', $exception->getMessage());
-			dol_syslog(__METHOD__.': '.dol_substr((string) $reason, 0, 200), LOG_ERR);
-			$this->error = 'DoliFiscErrorPdf';
-			return -1;
-		}
-		dolChmod($this->pdfPath());
-		return 1;
 	}
 
 	/**

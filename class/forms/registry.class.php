@@ -21,8 +21,8 @@ require_once __DIR__.'/form3519.class.php';
  * List of the supported forms.
  *
  * To add a form: write a DoliFiscForm subclass and declare it below. To add a vintage of an existing form:
- * put the blank PDF in assets/cerfa/<year>/, write a subclass overriding $vintage and the positions that
- * moved, and add it to the same entry.
+ * write a subclass overriding $vintage and the boxes that changed, and add it to the same entry (blank official
+ * form in dev/cerfa/<year>/).
  */
 class DoliFiscForms
 {

@@ -13,41 +13,29 @@ declare(strict_types=1);
 /**
  * Definition of one tax form for one vintage. Pure data and rules: no database, no Dolibarr object.
  *
- * Positions are in PDF points, origin at the top left corner of the page:
- *   - amount, number : array(page, x left, x right, baseline), value right aligned;
- *   - check          : array(page, x center, y center);
- *   - text           : array(page, x left, x right, baseline, [align]), or with a sixth value (bottom) for a
- *                      multiline area whose fourth value is then the top.
- * A null position is an option of the module which is not printed on the form.
- *
  * Field definition: type ('amount' whole euros|'number' quantity with decimals|'check'|'text'), section,
  * label (translation key), sublabel (translation key of the column), line (number printed on the form), code
  * (4 digit code printed on the form), column ('base'|'tax'|''), source (bucket, 'base'|'vat'), formula
  * ('plus' => fields, 'minus' => fields, 'products' => array(array(field, factor)), 'rate' => percentage
  * applied to the sum, 'constant' => amount added after the rate, 'min' => result below which the box stays empty), multiline, max (length of a
- * text), centers (a text printed one character per box).
+ * text).
  *
  * A history is the list of the other declarations of the company: array(form, start, end, status, values,
  * id, ref).
  */
 abstract class DoliFiscForm
 {
-	/** Distance between the top of a dotted line and the baseline of the value written on it */
-	const DOT_BASELINE = 5.5;
-
 	/** @var string Form code, as stored in the database */
 	public $code = '';
 	/** @var string Official number of the form */
 	public $number = '';
-	/** @var int Vintage of the official PDF */
+	/** @var int Vintage of the official form */
 	public $vintage = 0;
-	/** @var string File name of the blank official PDF in assets/cerfa/<vintage>/ */
-	public $pdfFile = '';
 	/** @var string Translation key of the form name */
 	public $label = '';
 	/** @var string Short prefix of the declaration references */
 	public $refPrefix = '';
-	/** @var array{0:int,1:int} First and last year of the period ends this PDF is meant for */
+	/** @var array{0:int,1:int} First and last year of the period ends this form is meant for */
 	public $validYears = array(2026, 2026);
 	/** @var bool True if the form is filled from the invoices */
 	public $collects = true;
@@ -55,6 +43,10 @@ abstract class DoliFiscForm
 	public $periodKind = 'vat';
 	/** @var string[] Codes of the forms carryOver() reads */
 	public $sources = array();
+	/** @var string[] Boxes the card always displays; the other ones are folded while they are empty. No box: nothing is folded */
+	public $mainFields = array();
+	/** @var string[] Boxes summed up at the top of the card: gross VAT, deductible VAT, VAT due and VAT credit */
+	public $summaryFields = array();
 
 	/** @var array<int|string,array<string,mixed>>|null Cache of the field definitions */
 	private $fieldCache = null;
@@ -72,14 +64,6 @@ abstract class DoliFiscForm
 	 * @return array<string,string>
 	 */
 	abstract public function getSections(): array;
-
-	/**
-	 * Positions of the identification data (period, company, signature). A key may carry a "#n" suffix to
-	 * print the same data twice; an entry with 'centers' is written one character per box.
-	 *
-	 * @return array<string,array<int|string,mixed>>
-	 */
-	abstract public function getHeaderPositions(): array;
 
 	/**
 	 * @param array<int|string,mixed> $values Final values
@@ -160,16 +144,6 @@ abstract class DoliFiscForm
 	}
 
 	/**
-	 * Amount boxes printed even when they are zero, except on a "nil" declaration.
-	 *
-	 * @return string[]
-	 */
-	public function printZero(): array
-	{
-		return array();
-	}
-
-	/**
 	 * Values taken from other declarations.
 	 *
 	 * @param array<int,array<string,mixed>> $history Other declarations
@@ -205,10 +179,10 @@ abstract class DoliFiscForm
 	}
 
 	/**
-	 * Default values of the payment and signature boxes, applied after the calculation.
+	 * Default values applied after the calculation.
 	 *
 	 * @param array<int|string,mixed> $values  Final values
-	 * @param array<string,mixed>     $context payment_mode, identity, period_start, period_end, sign_date
+	 * @param array<string,mixed>     $context period_start, period_end
 	 * @return array<int|string,mixed> Field => value
 	 */
 	public function defaults(array $values, array $context): array
@@ -247,47 +221,12 @@ abstract class DoliFiscForm
 	 * @param string             $section Section
 	 * @param string             $line    Line number printed on the form
 	 * @param string             $label   Translation key
-	 * @param array<int,mixed>|null $pos  Position
 	 * @param array<string,mixed> $extra  Other properties
 	 * @return array<string,mixed>
 	 */
-	protected function field(string $type, string $section, string $line, string $label, ?array $pos, array $extra = array()): array
+	protected function field(string $type, string $section, string $line, string $label, array $extra = array()): array
 	{
-		return array_merge(array('type' => $type, 'section' => $section, 'line' => $line, 'code' => '', 'column' => '', 'label' => $label, 'pos' => $pos), $extra);
-	}
-
-	/**
-	 * Position of a value written on a dotted line.
-	 *
-	 * @param int   $page  Page
-	 * @param float $left  Left
-	 * @param float $right Right
-	 * @param float $top   Top of the dots
-	 * @return array<int,mixed>
-	 */
-	protected function dot(int $page, float $left, float $right, float $top): array
-	{
-		return array($page, $left, $right, $top + static::DOT_BASELINE);
-	}
-
-	/**
-	 * Position of a value written in a table cell.
-	 *
-	 * @param int    $page   Page
-	 * @param float  $left   Left border
-	 * @param float  $right  Right border
-	 * @param float  $top    Top border
-	 * @param float  $bottom Bottom border
-	 * @param string $align  Alignment of a text ('' for an amount or a number)
-	 * @return array<int,mixed>
-	 */
-	protected function cell(int $page, float $left, float $right, float $top, float $bottom, string $align = ''): array
-	{
-		$position = array($page, $left + 2, $right - 2, ($top + $bottom) / 2 + 3);
-		if ($align !== '') {
-			$position[] = $align;
-		}
-		return $position;
+		return array_merge(array('type' => $type, 'section' => $section, 'line' => $line, 'code' => '', 'column' => '', 'label' => $label), $extra);
 	}
 
 	/**
@@ -343,22 +282,6 @@ abstract class DoliFiscForm
 			}
 		}
 		return array_values($periods);
-	}
-
-	/**
-	 * Payment boxes ticked from the setup when there is something to pay.
-	 *
-	 * @param int                 $due     Amount to pay
-	 * @param array<string,mixed> $context See defaults()
-	 * @return array<string,mixed>
-	 */
-	protected function paymentDefaults(int $due, array $context): array
-	{
-		$mode = (string) ($context['payment_mode'] ?? 'transfer');
-		return array(
-			'PAY_VIR' => ($due > 0 && $mode === 'transfer') ? 1 : 0,
-			'PAY_IMP' => ($due > 0 && $mode === 'imputation') ? 1 : 0
-		);
 	}
 
 	/**

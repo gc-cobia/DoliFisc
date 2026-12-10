@@ -38,6 +38,8 @@ parameters:
         analyseAndScan:
             - ../dolibarr/htdocs/custom/*
             - ../dolibarr/htdocs/install/*
+            # Copie du module dans le lab, souvent plus ancienne que le code analysé
+            - ../lab/var/* (?)
             # Repli pour un PHP sans extension json : ses json_encode()/json_decode() à 1 et 2 paramètres
             # masqueraient les fonctions natives de PHP. Le module n'utilise pas les dol_json_*() de ce fichier.
             - ../dolibarr/htdocs/core/lib/json.lib.php

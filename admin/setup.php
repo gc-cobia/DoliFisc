@@ -43,20 +43,17 @@ $settings = array(
 	'DOLIFISC_REGIME' => 'aZ09',
 	'DOLIFISC_PERIODICITY' => 'aZ09',
 	'DOLIFISC_DEADLINE_DAY' => 'alphanohtml',
-	'DOLIFISC_SIE_ADDRESS' => 'nohtml',
-	'DOLIFISC_SIE_CODE' => 'alphanohtml',
-	'DOLIFISC_DOSSIER_NUMBER' => 'alphanohtml',
-	'DOLIFISC_DOSSIER_KEY' => 'alphanohtml',
-	'DOLIFISC_SIGNER_NAME' => 'alphanohtml',
-	'DOLIFISC_SIGNER_PHONE' => 'alphanohtml',
-	'DOLIFISC_SIGNER_QUALITY' => 'alphanohtml',
-	'DOLIFISC_SIGN_PLACE' => 'alphanohtml',
-	'DOLIFISC_ACTIVITY' => 'alphanohtml',
-	'DOLIFISC_PAYMENT_MODE' => 'aZ09',
 	'DOLIFISC_IMMO_ACCOUNT_PREFIXES' => 'alphanohtml',
 	'DOLIFISC_ASSET_SALE_ACCOUNT_PREFIXES' => 'alphanohtml',
 	'DOLIFISC_RC_DEFAULT_RATE' => 'alphanohtml'
 );
+$withEntries = isModEnabled('accounting');
+if ($withEntries) {
+	$settings['DOLIFISC_JOURNAL'] = 'alphanohtml';
+	foreach (array_keys(DoliFiscSettings::ACCOUNTS) as $name) {
+		$settings[$name] = 'alphanohtml';
+	}
+}
 
 if ($action === 'update') {
 	dolifiscCheckToken();
@@ -67,6 +64,12 @@ if ($action === 'update') {
 			continue;
 		}
 		$value = trim((string) GETPOST($name, $filter));
+		if ($value === '-1' && ($name === 'DOLIFISC_JOURNAL' || isset(DoliFiscSettings::ACCOUNTS[$name]))) {
+			$value = ''; // List without choice: back to the default value
+		}
+		if (isset(DoliFiscSettings::ACCOUNTS[$name]) && getDolGlobalString($name) === '' && $value === DoliFiscSettings::account($name)) {
+			continue; // Still the account of Dolibarr's setup
+		}
 		// A refused value keeps the previous one
 		$error = DoliFiscSettings::settingError($name, $value);
 		if ($error !== '') {
@@ -145,18 +148,6 @@ print '<tr class="liste_titre"><td colspan="2">'.$langs->trans('DoliFiscSetupDec
 $row('DOLIFISC_REGIME', $select('DOLIFISC_REGIME', array('normal' => 'DoliFiscRegime_normal', 'simplified' => 'DoliFiscRegime_simplified', 'agricultural' => 'DoliFiscRegime_agricultural'), 'normal'));
 $row('DOLIFISC_PERIODICITY', $select('DOLIFISC_PERIODICITY', array('monthly' => 'DoliFiscMonthly', 'quarterly' => 'DoliFiscQuarterly'), 'monthly'));
 $row('DOLIFISC_DEADLINE_DAY', '<input type="number" min="1" max="28" class="flat width75" name="DOLIFISC_DEADLINE_DAY" value="'.getDolGlobalInt('DOLIFISC_DEADLINE_DAY', 15).'">');
-$row('DOLIFISC_PAYMENT_MODE', $select('DOLIFISC_PAYMENT_MODE', array('transfer' => 'DoliFiscPaymentTransfer', 'imputation' => 'DoliFiscPaymentImputation', 'none' => 'DoliFiscPaymentNone'), 'transfer'));
-
-print '<tr class="liste_titre"><td colspan="2">'.$langs->trans('DoliFiscSetupIdentity').'</td></tr>';
-$row('DOLIFISC_SIE_ADDRESS', '<textarea class="flat quatrevingtpercent" rows="4" maxlength="300" name="DOLIFISC_SIE_ADDRESS">'.dol_escape_htmltag(getDolGlobalString('DOLIFISC_SIE_ADDRESS'), 0, 1).'</textarea>');
-$row('DOLIFISC_SIE_CODE', $text('DOLIFISC_SIE_CODE', '', 'width150', 12));
-$row('DOLIFISC_DOSSIER_NUMBER', $text('DOLIFISC_DOSSIER_NUMBER', '', 'width150', 16), false);
-$row('DOLIFISC_DOSSIER_KEY', $text('DOLIFISC_DOSSIER_KEY', '', 'width50', 2));
-$row('DOLIFISC_SIGNER_NAME', $text('DOLIFISC_SIGNER_NAME', '', 'minwidth200', 40));
-$row('DOLIFISC_SIGNER_PHONE', $text('DOLIFISC_SIGNER_PHONE', '', 'minwidth200', 24));
-$row('DOLIFISC_SIGNER_QUALITY', $text('DOLIFISC_SIGNER_QUALITY', '', 'minwidth200', 40));
-$row('DOLIFISC_SIGN_PLACE', $text('DOLIFISC_SIGN_PLACE', '', 'minwidth200', 40));
-$row('DOLIFISC_ACTIVITY', $text('DOLIFISC_ACTIVITY', '', 'minwidth400', 80));
 
 print '<tr class="liste_titre"><td colspan="2">'.$langs->trans('DoliFiscSetupCalculation').'</td></tr>';
 $row('DOLIFISC_IMMO_ACCOUNT_PREFIXES', $text('DOLIFISC_IMMO_ACCOUNT_PREFIXES', '2'));
@@ -169,6 +160,17 @@ foreach (array('sale_goods' => array('TAX_MODE_SELL_PRODUCT', 'invoice'), 'sale_
 }
 print '<tr class="oddeven"><td>'.$langs->trans('DoliFiscExigibility').'<br><span class="opacitymedium small">'.$langs->trans('DoliFiscExigibilityHelp').'</span></td>';
 print '<td>'.implode('<br>', $modes).'<br><a href="'.DOL_URL_ROOT.'/admin/taxes.php">'.$langs->trans('DoliFiscChangeInTaxSetup').'</a></td></tr>';
+
+if ($withEntries) {
+	$langs->load('accountancy');
+	require_once DOL_DOCUMENT_ROOT.'/core/class/html.formaccounting.class.php';
+	$formAccounting = new FormAccounting($db);
+	print '<tr class="liste_titre"><td colspan="2">'.$langs->trans('DoliFiscSetupEntries').'</td></tr>';
+	$row('DOLIFISC_JOURNAL', $formAccounting->select_journal(DoliFiscSettings::journal(), 'DOLIFISC_JOURNAL', 0, 1, 1, 1), false);
+	foreach (array_keys(DoliFiscSettings::ACCOUNTS) as $name) {
+		$row($name, $formAccounting->select_account(DoliFiscSettings::account($name), $name, 1, array(), 1, 1), false);
+	}
+}
 print '</table>';
 
 // Mapping rules

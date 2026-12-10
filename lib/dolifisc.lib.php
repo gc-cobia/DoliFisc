@@ -88,15 +88,19 @@ function dolifiscDroppedAmounts($declaration)
  */
 function dolifiscDeclarationPrepareHead($declaration)
 {
-	global $langs;
+	global $langs, $user;
 
 	$count = count($declaration->computed['anomalies'] ?? array()) + count(dolifiscDroppedAmounts($declaration));
 	$label = $langs->trans('DoliFiscTabAnomalies').($count ? '<span class="badge marginleftonlyshort">'.((int) $count).'</span>' : '');
 
-	return array(
+	$head = array(
 		array(dol_buildpath('/dolifisc/card.php', 1).'?id='.((int) $declaration->id), $langs->trans('DoliFiscTabDeclaration'), 'card'),
 		array(dol_buildpath('/dolifisc/anomalies.php', 1).'?id='.((int) $declaration->id), $label, 'anomalies')
 	);
+	if (DoliFiscEntries::isAvailable($declaration) && $user->hasRight('accounting', 'mouvements', 'lire')) {
+		$head[] = array(dol_buildpath('/dolifisc/entries.php', 1).'?id='.((int) $declaration->id), $langs->trans('DoliFiscTabEntries'), 'entries');
+	}
+	return $head;
 }
 
 /**
@@ -109,6 +113,24 @@ function dolifiscDate($date)
 		return '';
 	}
 	return dol_print_date(dol_mktime(12, 0, 0, (int) $m[2], (int) $m[3], (int) $m[1]), 'day');
+}
+
+/**
+ * @param int $amount Amount
+ * @return string Whole euros with a space between thousands
+ */
+function dolifiscAmount($amount)
+{
+	return number_format((int) $amount, 0, ',', ' ');
+}
+
+/**
+ * @param string $number Number written with a dot
+ * @return string Number with the French decimal comma
+ */
+function dolifiscNumber($number)
+{
+	return str_replace('.', ',', (string) $number);
 }
 
 /**
@@ -140,6 +162,84 @@ function dolifiscFieldLabel(array $field)
 		$label .= ' <span class="opacitymedium">('.implode(', ', $details).')</span>';
 	}
 	return $label;
+}
+
+/**
+ * Tells whether a box of a declaration holds nothing: no amount, no typed value.
+ *
+ * @param DoliFiscDeclaration $declaration Declaration
+ * @param string              $key         Box
+ * @return bool
+ */
+function dolifiscIsEmptyBox($declaration, $key)
+{
+	return empty($declaration->computed['values'][$key]) && empty($declaration->computed['computed'][$key]) && !DoliFiscCalculator::hasManual($declaration->manual, $key);
+}
+
+/**
+ * Cell of a box: its value, and the only field where it can be replaced. An empty field keeps the computed value,
+ * shown inside it.
+ *
+ * @param DoliFiscDeclaration $declaration Declaration
+ * @param string              $key         Box
+ * @param array<string,mixed> $field       Definition of the box
+ * @param bool                $editable    True to show the field
+ * @return string HTML
+ */
+function dolifiscBoxCell($declaration, $key, array $field, $editable)
+{
+	global $langs;
+
+	$type = $field['type'];
+	$isString = $type === 'text' || $type === 'number';
+	$manual = DoliFiscCalculator::hasManual($declaration->manual, $key) ? (string) $declaration->manual[$key] : null;
+	$value = (string) ($declaration->computed['values'][$key] ?? ($isString ? '' : 0));
+	$auto = (string) ($declaration->computed['computed'][$key] ?? ($isString ? '' : 0));
+
+	// Value shown to the user
+	$show = static function ($text) use ($type, $langs) {
+		if ($type === 'amount') {
+			return dolifiscAmount((int) $text);
+		}
+		if ($type === 'check') {
+			return $langs->transnoentities($text ? 'Yes' : 'No');
+		}
+		return $type === 'number' ? dolifiscNumber($text) : $text;
+	};
+
+	$out = '';
+	$bucket = (string) ($field['source'][0] ?? '');
+	if ($bucket !== '' && isset($declaration->computed['buckets'][$bucket])) {
+		$url = dol_buildpath('/dolifisc/detail.php', 1).'?id='.((int) $declaration->id).'&line='.urlencode($bucket);
+		$out .= '<a class="paddingright" href="'.dol_escape_htmltag($url).'">'.img_picto($langs->trans('DoliFiscSeeDetail'), 'fa-search').'</a>';
+	}
+	if ($manual !== null && $type !== 'text') {
+		$out .= '<span class="opacitymedium small paddingright">'.$langs->trans('DoliFiscComputedValue', dol_escape_htmltag($show($auto))).'</span>';
+	}
+
+	if (!$editable) {
+		$out .= '<strong class="dolifisc-value'.($manual !== null ? ' dolifisc-typed' : '').'">'.dol_nl2br(dol_escape_htmltag($show($value), 0, 1)).'</strong>';
+	} else {
+		$name = 'field_'.dol_escape_htmltag($key);
+		$class = 'flat dolifisc-field'.($manual !== null ? ' dolifisc-typed' : '').($auto === '0' ? ' dolifisc-zero' : '');
+		if ($type === 'check') {
+			$out .= '<select name="'.$name.'" class="'.$class.'">';
+			$options = array('' => $langs->trans('DoliFiscAutomatic').' ('.$langs->trans($auto ? 'Yes' : 'No').')', '1' => $langs->trans('Yes'), '0' => $langs->trans('No'));
+			foreach ($options as $option => $label) {
+				$selected = $manual === null ? (string) $option === '' : (string) $option === $manual;
+				$out .= '<option value="'.$option.'"'.($selected ? ' selected' : '').'>'.$label.'</option>';
+			}
+			$out .= '</select>';
+		} elseif (!empty($field['multiline'])) {
+			$out .= '<textarea name="'.$name.'" class="'.$class.' quatrevingtpercent" rows="3" maxlength="1000" placeholder="'.dol_escape_htmltag($auto).'">'.dol_escape_htmltag((string) $manual, 0, 1).'</textarea>';
+		} else {
+			$max = (int) ($field['max'] ?? 20);
+			$size = $type === 'text' ? ($max > 20 ? 'minwidth200' : 'maxwidth100') : 'dolifisc-amount';
+			$out .= '<input type="text" name="'.$name.'" class="'.$class.' '.$size.'" value="'.dol_escape_htmltag($type === 'number' ? dolifiscNumber((string) $manual) : (string) $manual).'"';
+			$out .= ' placeholder="'.dol_escape_htmltag($show($auto)).'"'.($type === 'text' ? ' maxlength="'.$max.'"' : ' inputmode="decimal"').'>';
+		}
+	}
+	return '<td class="right nowraponall" data-field="'.dol_escape_htmltag($key).'" data-value="'.dol_escape_htmltag($type === 'text' ? '' : $value).'">'.$out.'</td>';
 }
 
 /**

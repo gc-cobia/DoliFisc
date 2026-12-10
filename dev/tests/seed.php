@@ -33,17 +33,14 @@ $conf->setValues($db);
 $user->clearrights();
 $user->loadRights('', 1);
 
-// Company identification printed on the forms
+// Company identification
 $constants = array(
 	'MAIN_INFO_SOCIETE_NOM' => 'DoliFisc Lab SARL',
 	'MAIN_INFO_SOCIETE_ADDRESS' => '12 rue des Essais',
 	'MAIN_INFO_SOCIETE_ZIP' => '75001',
 	'MAIN_INFO_SOCIETE_TOWN' => 'Paris',
 	'MAIN_INFO_SIRET' => '12345678900012',
-	'MAIN_INFO_TVAINTRA' => 'FR32123456789',
-	'DOLIFISC_SIE_ADDRESS' => "SIE de démonstration\n1 place des Finances\n75001 Paris",
-	'DOLIFISC_SIGNER_NAME' => 'A. Dupont',
-	'DOLIFISC_SIGNER_PHONE' => '01 02 03 04 05'
+	'MAIN_INFO_TVAINTRA' => 'FR32123456789'
 );
 foreach ($constants as $name => $value) {
 	dolibarr_set_const($db, $name, $value, 'chaine', 0, '', $conf->entity);

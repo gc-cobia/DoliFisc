@@ -1,0 +1,108 @@
+/* Copyright (C) 2026 DoliFisc - GPL v3 or later */
+
+/* Summary at the top of a declaration */
+.dolifisc-summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+	margin: 12px 0;
+}
+
+.dolifisc-tile {
+	padding: 8px 16px;
+	border: 1px solid var(--colortopbordertitle1, #ccc);
+	border-radius: 6px;
+}
+
+.dolifisc-tile span,
+.dolifisc-tile strong {
+	display: block;
+}
+
+.dolifisc-tile strong {
+	font-size: 1.3em;
+	white-space: nowrap;
+}
+
+.dolifisc-total {
+	margin-left: auto;
+	border-width: 2px;
+}
+
+.dolifisc-sign {
+	font-size: 1.4em;
+}
+
+/* Boxes of the form */
+.dolifisc-columns {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr));
+	column-gap: 20px;
+	align-items: start;
+}
+
+.dolifisc-columns > div {
+	min-width: 0;
+}
+
+table.dolifisc-boxes {
+	margin-bottom: 14px;
+}
+
+.dolifisc-formula td {
+	font-weight: bold;
+}
+
+table.dolifisc-boxes tr > td {
+	padding-top: 3px !important;
+	padding-bottom: 3px !important;
+}
+
+.dolifisc-column {
+	width: 170px;
+}
+
+.dolifisc-columns .dolifisc-column {
+	width: 120px;
+}
+
+input.dolifisc-amount {
+	width: 100px;
+	text-align: right;
+}
+
+/* The computed value is inside the empty field: shown as a value */
+input.dolifisc-field::placeholder {
+	color: inherit;
+	opacity: 1;
+}
+
+input.dolifisc-zero::placeholder {
+	opacity: 0.4;
+}
+
+.dolifisc-typed {
+	font-weight: bold;
+	border-bottom: 2px solid #bc7a00 !important;
+}
+
+/* Empty lines */
+.dolifisc-empty {
+	display: none;
+}
+
+table.dolifisc-all .dolifisc-empty {
+	display: table-row;
+}
+
+/* Buttons always visible */
+.dolifisc-bar {
+	position: sticky;
+	bottom: 0;
+	z-index: 10;
+	padding: 8px;
+	text-align: center;
+	background: var(--colorbackbody, #fff);
+	border-top: 1px solid var(--colortopbordertitle1, #ccc);
+}

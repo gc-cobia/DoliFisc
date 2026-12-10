@@ -1,8 +1,7 @@
 # Formulaires officiels vierges, millésime 2026
 
 Fichiers publiés par la Direction générale des finances publiques (impots.gouv.fr), copiés sans
-modification. Le module écrit les valeurs par-dessus au moment de générer le PDF ; le fond n'est ni
-redessiné ni altéré.
+modification. Ils servent de référence pour les cases, les codes et les libellés ; le module ne les distribue ni ne les remplit.
 
 | Fichier | Formulaire | Source | SHA-256 |
 |---|---|---|---|

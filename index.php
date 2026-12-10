@@ -61,10 +61,6 @@ print load_fiche_titre($langs->trans('DoliFiscDashboard'), $button, $object->pic
 
 print info_admin($langs->trans('DoliFiscNoTeletransmission'), 0, 0, 'info');
 print info_admin($langs->trans('DoliFiscLegalContext'), 0, 0, 'info');
-foreach (DoliFiscSettings::missingInformation() as $key) {
-	$link = $user->admin ? ' <a href="'.dol_buildpath('/dolifisc/admin/setup.php', 1).'">'.$langs->trans('Setup').'</a>' : '';
-	print info_admin($langs->trans($key).$link, 0, 0, 'warning');
-}
 
 $maxRows = 200;
 // Next deadlines: the returns of the regime which are filed at fixed dates

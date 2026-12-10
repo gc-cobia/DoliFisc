@@ -5,7 +5,7 @@
 - Dolibarr 24 ou 25, PHP 8.2 ou plus, MariaDB/MySQL.
 - Société dont le pays est la France métropolitaine ou un DOM (Guadeloupe, Martinique, Guyane, La Réunion, Mayotte), tenue en euros. L'activation est refusée pour un autre pays.
 - Modules Dolibarr « Tiers » et « Factures » (activés automatiquement). Les factures fournisseurs et les notes de frais sont prises en compte lorsque leurs modules sont activés.
-- TCPDI actif dans Dolibarr (réglage par défaut ; ne pas définir `MAIN_DISABLE_TCPDI`).
+- Module « Comptabilité (partie double) » pour enregistrer l'écriture de la CA3 (facultatif).
 
 ## Installation
 
@@ -15,9 +15,9 @@
 
 | Droit | Permet |
 |---|---|
-| Consulter | tableau de bord, fiches, détail, anomalies, téléchargement du PDF |
-| Créer, calculer, corriger | créer, recalculer, saisir des montants, générer le PDF brouillon |
-| Valider | valider, dévalider, marquer comme déposée |
+| Consulter | tableau de bord, fiches, détail, anomalies |
+| Créer, calculer, corriger | créer, recalculer, saisir des montants |
+| Valider | valider, dévalider, marquer comme déposée ; enregistrer et supprimer l'écriture comptable, avec les droits correspondants du module de comptabilité |
 | Supprimer | supprimer un brouillon |
 
 Le droit « Consulter » est nécessaire pour tous les autres. Les utilisateurs externes (rattachés à un tiers) n'ont jamais accès au module.
@@ -28,8 +28,8 @@ Les entrées « Déclarations de TVA » et « Nouvelle déclaration » apparaiss
 
 ## Multi-sociétés
 
-Les déclarations, leurs réglages et leurs documents sont propres à chaque entité. Chaque déclaration reprend les pièces visibles par son entité, partages du module multi-sociétés compris.
+Les déclarations et leurs réglages sont propres à chaque entité. Chaque déclaration reprend les pièces visibles par son entité, partages du module multi-sociétés compris.
 
 ## Désactivation et mise à jour
 
-La désactivation conserve les tables, les réglages et les PDF. Pour mettre à jour : remplacer le dossier `htdocs/custom/dolifisc`, puis désactiver et réactiver le module.
+La désactivation conserve les tables et les réglages. Pour mettre à jour : remplacer le dossier `htdocs/custom/dolifisc`, puis désactiver et réactiver le module.

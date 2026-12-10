@@ -14,15 +14,16 @@
 | Anomalie « Importation » sur une CA12 | La CA12 n'a pas de ligne d'importation : voir [Autres formulaires](autres-formulaires.md). |
 | Montant négatif « NON REPRIS » | Aucune ligne de régularisation : à régulariser à la main. |
 | Validation impossible | Erreurs bloquantes affichées sur la fiche ; « Recalculer » si la précédente a changé. |
-| SIRET ou numéro de TVA absent du PDF | Longueur incorrecte (14 chiffres ; `FR` + 11 caractères) : un numéro incomplet n'est pas imprimé. |
-| Erreur « TCPDI is disabled » | La constante `MAIN_DISABLE_TCPDI` est définie : la retirer. |
-| « Le PDF n'a pas pu être généré » | Le détail est dans le journal Dolibarr. Un PDF vierge de `assets/cerfa/<millésime>/` manque (réinstallez le module), TCPDI est désactivé ou le dossier des documents n'est pas accessible en écriture. |
 | « Un brouillon existe déjà » | Ouvrez le brouillon nommé dans le message depuis le tableau de bord, ou supprimez-le. |
 | « Modifiée ou supprimée entre-temps » | Une autre fenêtre ou un autre utilisateur a changé la déclaration : rechargez la page. |
 | « Erreur de base de données » | Consultez le journal Dolibarr. |
 | « Jeton de sécurité absent ou expiré » | Rechargez la page et recommencez. |
-| Texte terminé par « … » sur le PDF | Il ne tient pas dans la case : raccourcissez-le. |
 | Liste du tableau de bord tronquée | 200 déclarations au plus sont affichées : filtrez par année, formulaire ou état. |
+| Pas d'onglet « Écritures comptables » | Formulaire autre que la CA3, module de comptabilité désactivé, ou droit de consulter les mouvements comptables absent. |
+| « Le compte … n'existe pas dans le plan comptable » | Choisissez un compte actif dans la configuration de DoliFisc. |
+| « … n'est pas dans une période comptable ouverte » | Ouvrez l'exercice dans le module de comptabilité : l'écriture est datée du dernier jour de la période déclarée. |
+| L'écriture ne peut pas être supprimée | Une ligne est validée ou lettrée, ou sa période comptable est fermée. |
+| Dévalidation refusée | L'écriture comptable est dans le grand livre : supprimez-la d'abord. |
 | Écart avec la comptabilité | Écritures non transférées, TVA sur les encaissements, opérations diverses, arrondis. |
 
-Les PDF sont rangés dans le dossier de documents de Dolibarr, sous `dolifisc/<référence>/`. Pour une autre erreur, consultez le journal PHP du serveur et le journal Dolibarr (module « Syslog »).
+Pour une autre erreur, consultez le journal PHP du serveur et le journal Dolibarr (module « Syslog »).

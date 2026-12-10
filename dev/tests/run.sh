@@ -7,7 +7,6 @@
 #   dev/tests/run.sh seed          jeu de données dans le lab (dev/lab/up.sh d'abord)
 #   dev/tests/run.sh integration   déclarations calculées dans le lab, avec les valeurs attendues
 #   dev/tests/run.sh http          pages, actions et droits par HTTP
-#   dev/tests/run.sh pdf [dossier] PDF avec toutes les cases remplies (sans lab après le premier lancement)
 #   dev/tests/run.sh all           unit, lang, seed, integration, http
 set -euo pipefail
 
@@ -27,12 +26,11 @@ case "${1:-all}" in
     seed)        run_php "$DIR/seed.php" ;;
     integration) run_php "$DIR/integration.php" ;;
     http)        python3 -I "$DIR/http_test.py" ;;
-    pdf)         run_php "$DIR/pdf_fill.php" "${2:-$DEV/.tmp-tests}" "${@:3}" ;;
     all)
         for step in unit lang seed integration http; do
             echo "=== $step ==="
             "${BASH_SOURCE[0]}" "$step"
         done
         ;;
-    *) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 1 ;;
+    *) sed -n '2,11p' "${BASH_SOURCE[0]}"; exit 1 ;;
 esac

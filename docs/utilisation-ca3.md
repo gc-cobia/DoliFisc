@@ -23,7 +23,11 @@ Un avertissement s'affiche si la période ne correspond pas au millésime du for
 
 ## Compléter
 
-La colonne « Saisie » remplace la valeur calculée, case par case, en euros entiers positifs ; un montant saisi avec des centimes est arrondi à l'euro et un message l'indique. Une saisie vide rétablit le calcul. Les totaux (16, 23, 25, TD, X4, Y4, Z4, 27, X5, 28, Z5, 32) sont recalculés. Les saisies sont conservées lors d'un recalcul.
+Sur un brouillon, chaque case est un champ : vide, il affiche le montant calculé ; un montant saisi le remplace (euros entiers positifs ; des centimes sont arrondis à l'euro et un message l'indique). Videz le champ pour revenir au calcul. Les montants saisis sont soulignés.
+
+Les boutons « Enregistrer les saisies » et « Recalculer » restent visibles en bas de l'écran ; « Recalculer » enregistre d'abord les saisies en cours. Les totaux (16, 23, 25, TD, X4, Y4, Z4, 27, X5, 28, Z5, 32) sont recalculés à l'enregistrement, et les saisies conservées lors d'un recalcul.
+
+Les lignes vides sont repliées : « + N lignes vides » déplie un cadre, « Afficher toutes les lignes » déplie le formulaire entier. Le résumé en haut de la page donne la TVA brute, la TVA déductible et le montant à payer ou le crédit.
 
 Sont notamment à saisir à la main, le cas échéant :
 
@@ -32,16 +36,27 @@ Sont notamment à saisir à la main, le cas échéant :
 - les accises sur les énergies ;
 - 26 (remboursement demandé, formulaire 3519 à déposer à part), AA, Y5, Y6, AB ;
 - 29 (taxes assimilées) : reprise de l'annexe 3310-A validée de la même période, sinon à saisir ;
-- les cases de la page 1 (représentant d'assujetti unique, groupe ; CM, OPT, code service et régime, tels qu'imprimés sur votre déclaration préidentifiée), le cadre correspondance, le nombre de virements.
+- les cases de la page 1 (représentant d'assujetti unique, groupe).
 
 Erreurs bloquant la validation : remboursement inférieur à 760 € (150 € pour une période finissant en décembre) ou supérieur au crédit, transfert supérieur au crédit, accise imputée supérieure à la TVA due, Y5 et Y6 remplies ensemble, ligne AB trop élevée, case « néant » avec des montants, report de crédit devenu obsolète (recalculer).
 
-## PDF, validation, dépôt
+## Valider et déposer
 
-- « Générer le PDF brouillon » (brouillons seulement) : formulaire officiel rempli, avec la mention « BROUILLON ». Un texte trop long pour sa case est mis sur deux lignes puis coupé par « … » : relisez le PDF.
-- « Valider » : la déclaration est figée (ni recalcul ni saisie), l'identification de la société et l'échéance indicative sont mémorisées et le PDF définitif, sans mention, est généré. Il n'est plus réécrit ensuite.
-- « Dévalider » (droit de validation) : retour en brouillon ; le PDF définitif est supprimé.
-- Déposez ensuite la déclaration et payez sur impots.gouv.fr (EFI) ou par un partenaire EDI. **DoliFisc ne transmet rien.** Recopiez les montants case par case ; la signature manuscrite n'est pas ajoutée au PDF.
+- « Valider » : la déclaration est figée (ni recalcul ni saisie) et l'échéance indicative est mémorisée.
+- « Dévalider » (droit de validation) : retour en brouillon ; refusé tant que l'écriture comptable est dans le grand livre.
+- Déposez ensuite la déclaration et payez sur impots.gouv.fr (EFI) ou par un partenaire EDI, en recopiant les montants case par case. **DoliFisc ne transmet rien.**
 - « Marquer comme déposée » avec la date, après confirmation : la déclaration ne peut plus être dévalidée ni supprimée.
 
-Seul un brouillon peut être supprimé. Si une déclaration a changé d'état dans une autre fenêtre ou par un autre utilisateur, l'action est refusée : rechargez la page. Le formulaire ne comporte ni RUM ni IBAN : le mandat de prélèvement se gère sur l'espace professionnel.
+Seul un brouillon peut être supprimé. Si une déclaration a changé d'état dans une autre fenêtre ou par un autre utilisateur, l'action est refusée : rechargez la page.
+
+## Enregistrer l'écriture comptable
+
+Dès que la CA3 est validée, « Générer les écritures comptables » ouvre l'onglet « Écritures comptables » : il montre l'écriture proposée et ce qui empêcherait de l'enregistrer. « Enregistrer l'écriture » la passe dans le grand livre, au journal des opérations diverses, à la date de fin de la période. Il faut le module « Comptabilité (partie double) », le droit « Valider » de DoliFisc et le droit de créer des mouvements comptables. Les comptes se règlent dans la [configuration](configuration.md).
+
+- **Montants** : ceux de la déclaration, en euros entiers. L'écriture solde les comptes de TVA à l'euro près ; les centimes y restent.
+- **TVA autoliquidée** : l'écriture suppose qu'elle a été comptabilisée au crédit du compte d'autoliquidation (`4452`) lors du transfert des factures. Vérifiez-le avant d'enregistrer.
+- **Paiement ou remboursement** : il se comptabilise ensuite avec le journal de banque.
+- **À saisir à la main** : l'écriture est refusée si l'une des lignes 5B, 2C, AA, AB, X5, Z5, 29, Y5 ou Y6 a un montant (accises, taxes assimilées, groupe...), car DoliFisc ne connaît pas les comptes concernés ; ou si un total saisi à la main la déséquilibre.
+- **Corriger** : « Supprimer l'écriture » retire toute la pièce du grand livre, sauf si une ligne est validée ou lettrée, ou si sa période comptable est fermée.
+
+Les autres formulaires ne donnent pas lieu à une écriture.

@@ -14,7 +14,7 @@ require_once __DIR__.'/form.class.php';
 
 /**
  * Blocks shared by the forms that carry the assimilated taxes (3310-A, CA12, CA12A): the same taxes are
- * identified by the same four digit code, only their line numbers and positions change.
+ * identified by the same four digit code, only their line numbers change.
  */
 abstract class DoliFiscTaxForm extends DoliFiscForm
 {
@@ -28,16 +28,15 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 	 * @param string                                $key      Field
 	 * @param string                                $line     Line number printed on the form
 	 * @param string                                $code     Four digit code
-	 * @param array<int,mixed>|null                 $pos      Position
 	 * @param array<string,mixed>|null              $formula  Formula
 	 */
-	protected function tax(array &$f, string $key, string $line, string $code, ?array $pos, ?array $formula = null): void
+	protected function tax(array &$f, string $key, string $line, string $code, ?array $formula = null): void
 	{
 		$extra = array('code' => $code);
 		if ($formula !== null) {
 			$extra['formula'] = $formula;
 		}
-		$f[$key] = $this->field('amount', 'taxes', $line, 'DoliFiscTax_'.$code, $pos, $extra);
+		$f[$key] = $this->field('amount', 'taxes', $line, 'DoliFiscTax_'.$code, $extra);
 	}
 
 	/**
@@ -47,14 +46,13 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 	 * @param string                                $key      Field
 	 * @param string                                $line     Line number
 	 * @param string                                $code     Four digit code
-	 * @param array<int,mixed>|null                 $pos      Position
 	 * @param string                                $sublabel Translation key of the column
 	 * @param string                                $type     Field type
 	 * @param array<string,mixed>                   $extra    Other properties
 	 */
-	protected function taxCell(array &$f, string $key, string $line, string $code, ?array $pos, string $sublabel, string $type = 'amount', array $extra = array()): void
+	protected function taxCell(array &$f, string $key, string $line, string $code, string $sublabel, string $type = 'amount', array $extra = array()): void
 	{
-		$f[$key] = $this->field($type, 'taxes', $line, 'DoliFiscTax_'.$code, $pos, array_merge(array('code' => $code, 'sublabel' => $sublabel), $extra));
+		$f[$key] = $this->field($type, 'taxes', $line, 'DoliFiscTax_'.$code, array_merge(array('code' => $code, 'sublabel' => $sublabel), $extra));
 	}
 
 	/**
@@ -63,14 +61,12 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 	 * @param array<int|string,array<string,mixed>> $f       Fields, completed
 	 * @param string                                $line    Line number, also the key of the amount
 	 * @param string                                $code    Four digit code
-	 * @param array<int,mixed>                      $basePos Position of the base
-	 * @param array<int,mixed>                      $pos     Position of the tax
 	 * @param float|null                            $rate    Rate in %, null if the amount is typed
 	 */
-	protected function rated(array &$f, string $line, string $code, array $basePos, array $pos, ?float $rate): void
+	protected function rated(array &$f, string $line, string $code, ?float $rate): void
 	{
-		$this->taxCell($f, $line.'_B', $line, $code, $basePos, 'DoliFiscSubBase');
-		$this->tax($f, $line, $line, $code, $pos, $rate === null ? null : array('plus' => array($line.'_B'), 'rate' => $rate));
+		$this->taxCell($f, $line.'_B', $line, $code, 'DoliFiscSubBase');
+		$this->tax($f, $line, $line, $code, $rate === null ? null : array('plus' => array($line.'_B'), 'rate' => $rate));
 	}
 
 	/**
@@ -80,14 +76,12 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 	 * @param string                                $line    Line number
 	 * @param string                                $code    Four digit code
 	 * @param string                                $unit    Translation key of the quantity
-	 * @param array<int,mixed>                      $unitPos Position of the quantity
-	 * @param array<int,mixed>                      $pos     Position of the tax
 	 * @param float|null                            $tariff  Tariff per unit in euros, null if the amount is typed
 	 */
-	protected function counted(array &$f, string $line, string $code, string $unit, array $unitPos, array $pos, ?float $tariff = null): void
+	protected function counted(array &$f, string $line, string $code, string $unit, ?float $tariff = null): void
 	{
-		$this->taxCell($f, $line.'_N', $line, $code, $unitPos, $unit, 'number');
-		$this->tax($f, $line, $line, $code, $pos, $tariff === null ? null : array('products' => array(array($line.'_N', $tariff))));
+		$this->taxCell($f, $line.'_N', $line, $code, $unit, 'number');
+		$this->tax($f, $line, $line, $code, $tariff === null ? null : array('products' => array(array($line.'_N', $tariff))));
 	}
 
 	/**
@@ -96,16 +90,14 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 	 * @param array<int|string,array<string,mixed>> $f    Fields, completed
 	 * @param string                                $line Line number
 	 * @param string                                $code Four digit code
-	 * @param array<int,array<int,mixed>>           $cells Positions of a, b and their total
-	 * @param array<int,mixed>                      $pos  Position of the tax
 	 * @param float                                 $rate Rate in %
 	 */
-	protected function twoBases(array &$f, string $line, string $code, array $cells, array $pos, float $rate): void
+	protected function twoBases(array &$f, string $line, string $code, float $rate): void
 	{
-		$this->taxCell($f, $line.'_a', $line, $code, $cells[0], 'DoliFiscSubSubscriptions');
-		$this->taxCell($f, $line.'_b', $line, $code, $cells[1], 'DoliFiscSubPerAct');
-		$this->taxCell($f, $line.'_t', $line, $code, $cells[2], 'DoliFiscSubTotalAB', 'amount', array('formula' => $this->sum(array($line.'_a', $line.'_b'))));
-		$this->tax($f, $line, $line, $code, $pos, array('plus' => array($line.'_t'), 'rate' => $rate));
+		$this->taxCell($f, $line.'_a', $line, $code, 'DoliFiscSubSubscriptions');
+		$this->taxCell($f, $line.'_b', $line, $code, 'DoliFiscSubPerAct');
+		$this->taxCell($f, $line.'_t', $line, $code, 'DoliFiscSubTotalAB', 'amount', array('formula' => $this->sum(array($line.'_a', $line.'_b'))));
+		$this->tax($f, $line, $line, $code, array('plus' => array($line.'_t'), 'rate' => $rate));
 	}
 
 	/**
@@ -113,14 +105,12 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 	 *
 	 * @param array<int|string,array<string,mixed>> $f     Fields, completed
 	 * @param string                                $line  Line number
-	 * @param array<int,array<int,mixed>>           $cells Positions of the bases
-	 * @param array<int,mixed>                      $pos   Position of the tax
 	 */
-	protected function phytopharmaceuticals(array &$f, string $line, array $cells, array $pos): void
+	protected function phytopharmaceuticals(array &$f, string $line): void
 	{
-		$this->taxCell($f, $line.'_a', $line, '4321', $cells[0], 'DoliFiscSubPhytoA');
-		$this->taxCell($f, $line.'_b', $line, '4321', $cells[1], 'DoliFiscSubPhytoB');
-		$this->tax($f, $line, $line, '4321', $pos, array('products' => array(array($line.'_a', 0.009), array($line.'_b', 0.001))));
+		$this->taxCell($f, $line.'_a', $line, '4321', 'DoliFiscSubPhytoA');
+		$this->taxCell($f, $line.'_b', $line, '4321', 'DoliFiscSubPhytoB');
+		$this->tax($f, $line, $line, '4321', array('products' => array(array($line.'_a', 0.009), array($line.'_b', 0.001))));
 	}
 
 	/**
@@ -128,23 +118,18 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 	 *
 	 * @param array<int|string,array<string,mixed>> $f       Fields, completed
 	 * @param string                                $line    Line number of the total
-	 * @param int                                   $page    Page
-	 * @param array<int,array{0:float,1:float}>     $columns Left and right of: number, rail-road, amount
-	 * @param array<int,array{0:float,1:float}>     $rows    Top and bottom of the five categories
-	 * @param array<int,mixed>                      $pos     Position of the total
 	 */
-	protected function heavyVehicles(array &$f, string $line, int $page, array $columns, array $rows, array $pos): void
+	protected function heavyVehicles(array &$f, string $line): void
 	{
 		$amounts = array();
-		foreach (self::VEHICLE_ROWS as $i => $row) {
-			list($top, $bottom) = $rows[$i];
+		foreach (self::VEHICLE_ROWS as $row) {
 			$category = array('row' => 'DoliFiscSubVehicle_'.$row);
-			$this->taxCell($f, $line.'_'.$row.'_N', $line, '4303', $this->cell($page, $columns[0][0], $columns[0][1], $top, $bottom), 'DoliFiscSubVehicles', 'number', $category);
-			$this->taxCell($f, $line.'_'.$row.'_R', $line, '4303', $this->cell($page, $columns[1][0], $columns[1][1], $top, $bottom), 'DoliFiscSubRail', 'number', $category);
-			$this->taxCell($f, $line.'_'.$row.'_M', $line, '4303', $this->cell($page, $columns[2][0], $columns[2][1], $top, $bottom), 'DoliFiscSubAmount', 'amount', $category);
+			$this->taxCell($f, $line.'_'.$row.'_N', $line, '4303', 'DoliFiscSubVehicles', 'number', $category);
+			$this->taxCell($f, $line.'_'.$row.'_R', $line, '4303', 'DoliFiscSubRail', 'number', $category);
+			$this->taxCell($f, $line.'_'.$row.'_M', $line, '4303', 'DoliFiscSubAmount', 'amount', $category);
 			$amounts[] = $line.'_'.$row.'_M';
 		}
-		$this->tax($f, $line, $line, '4303', $pos, $this->sum($amounts));
+		$this->tax($f, $line, $line, '4303', $this->sum($amounts));
 	}
 
 	/**
@@ -153,15 +138,14 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 	 * @param array<int|string,array<string,mixed>> $f      Fields, completed
 	 * @param string                                $line   Line number
 	 * @param string                                $code   Four digit code
-	 * @param array<int,mixed>                      $pos    Position of the amount
-	 * @param array<string,array<int,mixed>>        $counts Sublabel => position of each number
+	 * @param string[]                              $counts Sublabel of each number
 	 */
-	protected function vehicleCounts(array &$f, string $line, string $code, array $pos, array $counts): void
+	protected function vehicleCounts(array &$f, string $line, string $code, array $counts): void
 	{
-		$this->tax($f, $line, $line, $code, $pos);
+		$this->tax($f, $line, $line, $code);
 		$i = 1;
-		foreach ($counts as $sublabel => $position) {
-			$this->taxCell($f, $line.'_N'.$i, $line, $code, $position, $sublabel, 'number');
+		foreach ($counts as $sublabel) {
+			$this->taxCell($f, $line.'_N'.$i, $line, $code, $sublabel, 'number');
 			$i++;
 		}
 	}
@@ -171,21 +155,18 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 	 *
 	 * @param array<int|string,array<string,mixed>> $f     Fields, completed
 	 * @param string                                $line  Line number of the total
-	 * @param int                                   $page  Page of the table
-	 * @param array<int,array{0:float,1:float}>     $rows  Top and bottom of the rows
-	 * @param array{0:float,1:float,2:float}        $x     Borders of the two columns
-	 * @param array<int,mixed>                      $pos   Position of the total
+	 * @param int                                   $count Number of rows
 	 */
-	protected function hydrocarbons(array &$f, string $line, int $page, array $rows, array $x, array $pos): void
+	protected function hydrocarbons(array &$f, string $line, int $count): void
 	{
 		$amounts = array();
-		foreach ($rows as $i => $row) {
-			$number = array('row' => (string) ($i + 1));
-			$this->taxCell($f, $line.'_'.($i + 1).'_I', $line, '4291', $this->cell($page, $x[0], $x[1], $row[0], $row[1], 'C'), 'DoliFiscSubInsee', 'text', $number + array('max' => 5));
-			$this->taxCell($f, $line.'_'.($i + 1).'_M', $line, '4291', $this->cell($page, $x[1], $x[2], $row[0], $row[1]), 'DoliFiscSubAmount', 'amount', $number);
-			$amounts[] = $line.'_'.($i + 1).'_M';
+		for ($i = 1; $i <= $count; $i++) {
+			$number = array('row' => (string) $i);
+			$this->taxCell($f, $line.'_'.$i.'_I', $line, '4291', 'DoliFiscSubInsee', 'text', $number + array('max' => 5));
+			$this->taxCell($f, $line.'_'.$i.'_M', $line, '4291', 'DoliFiscSubAmount', 'amount', $number);
+			$amounts[] = $line.'_'.$i.'_M';
 		}
-		$this->tax($f, $line, $line, '4291', $pos, $this->sum($amounts));
+		$this->tax($f, $line, $line, '4291', $this->sum($amounts));
 	}
 
 	/**
@@ -193,22 +174,19 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 	 *
 	 * @param array<int|string,array<string,mixed>> $f    Fields, completed
 	 * @param string                                $line Line number of the total
-	 * @param int                                   $page Page of the table
-	 * @param array<int,array{0:float,1:float}>     $rows Top and bottom of the rows
-	 * @param array{0:float,1:float,2:float,3:float} $x   Borders of the three columns
-	 * @param array<int,mixed>                      $pos  Position of the total
+	 * @param int                                   $count Number of rows
 	 */
-	protected function mineralWaters(array &$f, string $line, int $page, array $rows, array $x, array $pos): void
+	protected function mineralWaters(array &$f, string $line, int $count): void
 	{
 		$amounts = array();
-		foreach ($rows as $i => $row) {
-			$number = array('row' => (string) ($i + 1));
-			$this->taxCell($f, $line.'_'.($i + 1).'_I', $line, '4293', $this->cell($page, $x[0], $x[1], $row[0], $row[1], 'C'), 'DoliFiscSubInsee', 'text', $number + array('max' => 5));
-			$this->taxCell($f, $line.'_'.($i + 1).'_H', $line, '4293', $this->cell($page, $x[1], $x[2], $row[0], $row[1]), 'DoliFiscSubHectolitres', 'number', $number);
-			$this->taxCell($f, $line.'_'.($i + 1).'_M', $line, '4293', $this->cell($page, $x[2], $x[3], $row[0], $row[1]), 'DoliFiscSubAmount', 'amount', $number);
-			$amounts[] = $line.'_'.($i + 1).'_M';
+		for ($i = 1; $i <= $count; $i++) {
+			$number = array('row' => (string) $i);
+			$this->taxCell($f, $line.'_'.$i.'_I', $line, '4293', 'DoliFiscSubInsee', 'text', $number + array('max' => 5));
+			$this->taxCell($f, $line.'_'.$i.'_H', $line, '4293', 'DoliFiscSubHectolitres', 'number', $number);
+			$this->taxCell($f, $line.'_'.$i.'_M', $line, '4293', 'DoliFiscSubAmount', 'amount', $number);
+			$amounts[] = $line.'_'.$i.'_M';
 		}
-		$this->tax($f, $line, $line, '4293', $pos, $this->sum($amounts));
+		$this->tax($f, $line, $line, '4293', $this->sum($amounts));
 	}
 
 	/**
@@ -232,11 +210,8 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 	 * Frame of the excise duties on energy, identical on the CA3, CA12 and CA12A.
 	 *
 	 * @param array<int|string,array<string,mixed>> $f       Fields, completed
-	 * @param int                                   $page    Page
-	 * @param array<string,array{0:float,1:float}>  $columns Left and right of the columns a, b, r and z
-	 * @param array<int,float>                      $tops    Top of the dots of the rows 1, 2, 3, A, B, M1, M2, M3 and total
 	 */
-	protected function energyFrame(array &$f, int $page, array $columns, array $tops): void
+	protected function energyFrame(array &$f): void
 	{
 		$rows = array(
 			// line (b), code (b), line (a-b), code (a-b), line (Z), code (Z)
@@ -250,44 +225,23 @@ abstract class DoliFiscTaxForm extends DoliFiscForm
 			array('M3', '8202', 'M6', '8212', 'M9', '8222')
 		);
 		$totals = array('a' => array(), 'b' => array(), 'r' => array(), 'z' => array());
-		$add = function (string $key, string $line, string $code, string $column, float $top) use (&$f, &$totals, $page, $columns): void {
-			$f[$key] = $this->field('amount', 'energy', $line, 'DoliFiscCA3_'.$key, $this->dot($page, $columns[$column][0], $columns[$column][1], $top), array('code' => $code));
+		$add = function (string $key, string $line, string $code, string $column) use (&$f, &$totals): void {
+			$f[$key] = $this->field('amount', 'energy', $line, 'DoliFiscCA3_'.$key, array('code' => $code));
 			$totals[$column][] = $key;
 		};
-		foreach ($rows as $i => $row) {
+		foreach ($rows as $row) {
 			if ($row[0] !== '') {
-				$add('a'.$row[0], 'a'.$row[0], '', 'a', $tops[$i]);
-				$add($row[0], $row[0], $row[1], 'b', $tops[$i]);
-				$add($row[2], $row[2], $row[3], 'r', $tops[$i]);
+				$add('a'.$row[0], 'a'.$row[0], '', 'a');
+				$add($row[0], $row[0], $row[1], 'b');
+				$add($row[2], $row[2], $row[3], 'r');
 			}
 			if ($row[4] !== '') {
-				$add($row[4], $row[4], $row[5], 'z', $tops[$i]);
+				$add($row[4], $row[4], $row[5], 'z');
 			}
 		}
 		foreach (array('aT' => 'a', 'X4' => 'b', 'Y4' => 'r', 'Z4' => 'z') as $line => $column) {
-			$f[$line] = $this->field('amount', 'energy', $line, 'DoliFiscCA3_'.$line, $this->dot($page, $columns[$column][0], $columns[$column][1], $tops[8]), array('formula' => $this->sum($totals[$column])));
+			$f[$line] = $this->field('amount', 'energy', $line, 'DoliFiscCA3_'.$line, array('formula' => $this->sum($totals[$column])));
 		}
-	}
-
-	/**
-	 * Signature of the refund request of an annual return.
-	 *
-	 * @param array<string,mixed> $context See defaults()
-	 * @param int                 $amount  Amount requested
-	 * @return array<string,mixed> Default values of VII_*
-	 */
-	protected function refundDefaults(array $context, int $amount): array
-	{
-		$identity = $context['identity'] ?? array();
-		$mode = (string) ($context['payment_mode'] ?? 'transfer');
-		return array(
-			'VII_NAME' => $amount > 0 ? (string) ($identity['sign_name_quality'] ?? '') : '',
-			'VII_AMOUNT' => $amount > 0 ? number_format($amount, 0, ',', ' ') : '',
-			'VII_ACCOUNT' => ($amount > 0 && $mode !== 'imputation') ? 1 : 0,
-			'VII_IMPUT' => ($amount > 0 && $mode === 'imputation') ? 1 : 0,
-			'VII_PLACE' => $amount > 0 ? (string) ($identity['sign_place'] ?? '') : '',
-			'VII_DATE' => $amount > 0 ? (string) ($context['sign_date'] ?? '') : ''
-		);
 	}
 
 	/**

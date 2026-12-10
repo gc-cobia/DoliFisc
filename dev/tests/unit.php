@@ -186,9 +186,9 @@ same(1000, $result['values']['25'], 'credit with carry over');
 same(960, $result['values']['27'], 'credit carried forward after the refund');
 same(900, $result['computed']['22'], 'carry over');
 
-$result = DoliFiscCalculator::calculate($form, array(), array('29' => 12, 'CORR' => 'x'));
+$result = DoliFiscCalculator::calculate($form, array(), array('29' => 12, '22A' => '95'));
 same(12, $result['values']['32'], 'manual line added to the total');
-same('x', $result['values']['CORR'], 'manual text');
+same('95', $result['values']['22A'], 'manual text');
 same(0, $result['values']['0010'], 'manual amount: not nil');
 same(1, DoliFiscCalculator::calculate($form, array())['values']['0010'], 'nil declaration');
 
@@ -231,19 +231,18 @@ foreach (DoliFiscForms::codes() as $code) {
 			check(isset($seen[$source]), $code.': formula of '.$key.' uses '.$source.' before its definition');
 		}
 		$seen[$key] = true;
-		check(array_key_exists('pos', $field) && isset($field['label'], $field['section']), $code.': definition of '.$key);
+		check(isset($field['label'], $field['section']), $code.': definition of '.$key);
 		check(isset($definition->getSections()[$field['section']]), $code.': section of '.$key);
 		check(in_array($field['type'], array('amount', 'number', 'check', 'text'), true), $code.': type of '.$key);
 		check(!isset($field['source']) || $field['type'] === 'amount', $code.': only amounts are collected, '.$key);
 	}
-	foreach (array_merge($definition->printZero(), array_filter(array($definition->nilField()))) as $key) {
+	foreach (array_merge($definition->mainFields, $definition->summaryFields, array_filter(array($definition->nilField()))) as $key) {
 		check(isset($seen[$key]), $code.': unknown box '.$key);
 	}
 	foreach ($definition->getFields() as $key => $field) {
 		$target = $definition->negativeTarget((string) $key);
 		check($target === '' || isset($seen[$target]), $code.': target of '.$key);
 	}
-	check(is_file($root.'/assets/cerfa/'.$definition->vintage.'/'.$definition->pdfFile), $code.': official PDF present');
 }
 same(array('CA3', '3310A', 'CA12', '3514', 'CA12A', '3519'), DoliFiscForms::codes(), 'form codes');
 same(array('CA3', '3310A', '3519'), DoliFiscForms::forRegime('normal'), 'forms of the normal regime');
@@ -481,29 +480,36 @@ foreach (array(
 	array('DOLIFISC_DEADLINE_DAY', '0', 'DoliFiscSetupErrorDay'), array('DOLIFISC_DEADLINE_DAY', '29', 'DoliFiscSetupErrorDay'),
 	array('DOLIFISC_DEADLINE_DAY', '15x', 'DoliFiscSetupErrorDay'), array('DOLIFISC_RC_DEFAULT_RATE', '5,5', ''),
 	array('DOLIFISC_RC_DEFAULT_RATE', '0', 'DoliFiscSetupErrorRate'), array('DOLIFISC_RC_DEFAULT_RATE', '101', 'DoliFiscSetupErrorRate'),
-	array('DOLIFISC_SIE_CODE', '7501234', ''), array('DOLIFISC_SIE_CODE', '75 01', 'DoliFiscSetupErrorFormat'),
-	array('DOLIFISC_SIE_CODE', str_repeat('1', 13), 'DoliFiscSetupErrorLength'), array('DOLIFISC_DOSSIER_NUMBER', '123456 789', ''),
-	array('DOLIFISC_DOSSIER_NUMBER', '12/34', 'DoliFiscSetupErrorFormat'), array('DOLIFISC_DOSSIER_KEY', '07', ''), array('DOLIFISC_DOSSIER_KEY', '', ''),
-	array('DOLIFISC_DOSSIER_KEY', '7', 'DoliFiscSetupErrorFormat'), array('DOLIFISC_DOSSIER_KEY', '123', 'DoliFiscSetupErrorLength'),
-	array('DOLIFISC_SIGNER_PHONE', '+33 (0)1.23-45', ''), array('DOLIFISC_SIGNER_PHONE', 'appeler', 'DoliFiscSetupErrorFormat'),
-	array('DOLIFISC_SIGNER_NAME', str_repeat('é', 40), ''), array('DOLIFISC_SIGNER_NAME', str_repeat('é', 41), 'DoliFiscSetupErrorLength'),
-	array('DOLIFISC_SIE_ADDRESS', str_repeat('a', 148)."\r\n".str_repeat('a', 151), ''),
+	array('DOLIFISC_IMMO_ACCOUNT_PREFIXES', str_repeat('2', 65), 'DoliFiscSetupErrorLength'),
+	array('DOLIFISC_ACCOUNT_DUE', '44551', ''), array('DOLIFISC_ACCOUNT_DUE', '', ''), array('DOLIFISC_ACCOUNT_DUE', '445 51', 'DoliFiscSetupErrorFormat'),
+	array('DOLIFISC_JOURNAL', 'OD', ''), array('DOLIFISC_JOURNAL', 'O;D', 'DoliFiscSetupErrorFormat'),
 	array('DOLIFISC_IMMO_ACCOUNT_PREFIXES', '2, 205', ''), array('DOLIFISC_IMMO_ACCOUNT_PREFIXES', '2;205', 'DoliFiscSetupErrorFormat')
 ) as $case) {
 	same($case[2], DoliFiscSettings::settingError($case[0], $case[1]), 'setting '.$case[0].' = '.$case[1]);
 }
 
-// The forms name every form they take values from; texts with a limited room have a maximum length
+// The forms name every form they take values from
 same(array(), DoliFiscForms::get('3310A')->sources, '3310-A takes nothing over');
 same(array('CA3', '3310A'), $ca3->sources, 'sources of the CA3');
-foreach (array('CA3' => array('NB_VIR'), 'CA12' => array('VII_AMOUNT', 'VII_DATE', 'VII_PLACE'), 'CA12A' => array('VII_AMOUNT', 'VII_DATE', 'VII_PLACE')) as $code => $names) {
-	$fields = DoliFiscForms::get($code)->getFields();
-	foreach ($names as $name) {
-		check(!empty($fields[$name]['max']), $code.' : maximum length of '.$name);
+
+// Accounting entry of the CA3
+require $root.'/class/entries.class.php';
+$entry = static function (array $values, array $reverse = array(), $reverseCredit = 0.0, array $computed = array(), array $transfers = array()) {
+	$out = array();
+	foreach (DoliFiscEntries::split($values, $computed + $values, $transfers, $reverse, $reverseCredit) as $line) {
+		$out[$line['role']] = $line['debit'] - $line['credit'];
 	}
-}
-foreach (array('CM', 'OPT', 'CODE_SERVICE', 'REGIME') as $name) {
-	check(isset($ca3->getFields()[$name]), 'CA3 : header field '.$name);
-}
+	return $out;
+};
+same(array('collected' => 300, 'deductible' => -120, 'due' => -180), $entry(array('08_T' => 300, '20' => 120, '32' => 180)), 'VAT due');
+same(array('deductible' => -20, 'brought' => -50, 'carried' => 70), $entry(array('20' => 20, '22' => 50, '25' => 70, '27' => 70)), 'credit carried forward');
+same(array('asset' => -900, 'refund' => 800, 'carried' => 100), $entry(array('19' => 900, '26' => 800, '27' => 100)), 'credit partly refunded');
+same(array('collected' => 40, 'reverse' => 60, 'deductible' => -60, 'due' => -40), $entry(array('08_T' => 100, '20' => 60, '32' => 40), array('08' => 59.7)), 'reverse charge on its account, in euros');
+same(array('reverse' => 50), $entry(array('08_T' => 50), array('08' => 80.0)), 'self-assessed part limited to the box');
+same(array('collected' => 100, 'other_collected' => -20, 'due' => -80), $entry(array('08_T' => 100, '21' => 20, '32' => 80)), 'customer credit note');
+same(array('reversal' => 12, 'other_reverse' => -12), $entry(array('15' => 12, '21' => 12), array(), 12.0), 'supplier credit note of a reverse charge');
+same(array('other_collected' => -20, 'other_deductible' => -15), $entry(array('21' => 35), array(), 0.0, array('21' => 20)), 'line 21 increased by hand');
+same(array('other_deductible' => -9), $entry(array('21' => 9), array(), 0.0, array(), array(array('from' => '15', 'to' => '21', 'amount' => 9))), 'negative line 15 moved to line 21');
+same(array(), $entry(array()), 'nil declaration');
 
 finish();

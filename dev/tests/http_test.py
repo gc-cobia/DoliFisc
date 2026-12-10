@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DoliFisc lab: pages, actions, token checks, permissions and PDF download over HTTP.
+"""DoliFisc lab: pages, actions, token checks and permissions over HTTP.
 
 Usage: dev/tests/run.sh http   (after "seed" and "integration": validated or filed March 2026 expected).
 Only talks to the disposable lab on 127.0.0.1.
@@ -100,7 +100,7 @@ def page_ok(session, url, name, must=(), buttons=()):
     for expected in must:
         check(expected in visible, name + " : texte absent « " + expected + " »")
     for label in buttons:
-        check('value="%s"' % label in html.unescape(body), name + " : bouton absent « " + label + " »")
+        check('value="%s"' % label in html.unescape(body) or ">%s</button>" % label in html.unescape(body), name + " : bouton absent « " + label + " »")
     return body
 
 
@@ -110,8 +110,8 @@ def declaration_ids(session):
 
 
 def card_value(body, field):
-    match = re.search(r'<tr class="oddeven" data-field="%s">.*?<strong class="dolifisc-value">([^<]*)</strong>' % re.escape(field), body, re.S)
-    return match.group(1).replace(" ", "") if match else None
+    match = re.search(r'<td [^>]*data-field="%s" data-value="([^"]*)"' % re.escape(field), body)
+    return match.group(1) if match else None
 
 
 def run():
@@ -128,22 +128,16 @@ def run():
     page_ok(admin, MODULE + "/card.php?action=create&form=CA3", "création", ["Nouvelle déclaration", "3310-CA3-SD"])
     card = page_ok(admin, MODULE + "/card.php?id=%d" % march, "fiche", ["Total à payer", "Déposée", "Cadre B"])
     check(card_value(card, "32") == "93", "fiche : total à payer 93, lu " + str(card_value(card, "32")))
-    page_ok(admin, MODULE + "/card.php?id=%d&hideempty=1" % march, "fiche sans lignes vides", ["Afficher toutes les lignes"])
+    page_ok(admin, MODULE + "/card.php?id=%d&showall=1" % march, "fiche avec toutes les lignes", ["Masquer les lignes vides"])
     page_ok(admin, MODULE + "/detail.php?id=%d&line=A1" % march, "détail A1", ["FA2603-0001", "DFT Client France", "50"])
     page_ok(admin, MODULE + "/detail.php?id=%d&line=20" % march, "détail 20", ["SI2603-0002", "ER"])
     page_ok(admin, MODULE + "/anomalies.php?id=%d" % march, "anomalies", ["brouillon datée"])
-    page_ok(admin, MODULE + "/admin/setup.php", "configuration", ["Adresse du SIE", "Règles de classement"])
+    page_ok(admin, MODULE + "/admin/setup.php", "configuration", ["Périodicité de la CA3", "Règles de classement", "Compte de TVA à décaisser"])
     page_ok(admin, MODULE + "/admin/about.php", "à propos", ["3310-CA3-SD", "ne télétransmet"])
     status, body = admin.request(MODULE + "/card.php?id=999999")
     check(refused(status, body), "fiche inexistante refusée")
     status, body = admin.request(MODULE + "/detail.php?id=%d&line=ZZZ" % march)
     check(refused(status, body), "ligne inexistante refusée")
-
-    # PDF download of the filed declaration
-    document = BASE + "/document.php?modulepart=dolifisc&entity=1&file=CA3-2026-03/CA3-2026-03.pdf"
-    check(card.count("document.php?modulepart=dolifisc") >= 2, "liens de téléchargement sur la fiche")
-    admin.request(document)
-    check(admin.raw.startswith(b"%PDF"), "téléchargement du PDF par l'administrateur")
 
     # A token is required for every change
     before = set(declaration_ids(admin))
@@ -166,12 +160,12 @@ def run():
     status, body = admin.post(MODULE + "/card.php", data)
     check(said(body, "Un brouillon existe déjà") and said(body, "CA3-2026-06"), "double soumission de la création refusée")
     check("CA3-2026-06-2" not in declaration_ids(admin), "pas de second brouillon")
-    body = page_ok(admin, url, "fiche de juin", ["Brouillon"], ["Recalculer", "Générer le PDF brouillon", "Enregistrer les saisies"])
+    body = page_ok(admin, url, "fiche de juin", ["Brouillon"], ["Recalculer", "Enregistrer les saisies"])
     check(card_value(body, "22") == "0", "juin : crédit de mars nul reporté")
 
     status, body = admin.post(url, {"action": "recalculate"})
     check(said(body, "Déclaration recalculée"), "recalcul")
-    status, body = admin.post(url, {"action": "savevalues", "field_29": "1 250", "field_CORR": "Observation <b>x</b>"})
+    status, body = admin.post(url, {"action": "savevalues", "field_29": "1 250", "field_22A": "<b>x</b>95"})
     check(said(body, "Saisies enregistrées"), "enregistrement des saisies")
     check(card_value(body, "29") == "1250" and card_value(body, "32") == "1250", "saisie reportée dans le total")
     check("<b>x</b>" not in body, "le texte saisi est échappé ou nettoyé")
@@ -182,10 +176,9 @@ def run():
     check(not said(body, "Montants arrondis"), "pas de message d'arrondi pour un montant entier")
     status, body = admin.post(url, {"action": "savevalues", "field_29": "abc"})
     check(said(body, "Montants refusés"), "montant invalide refusé")
-    status, body = admin.post(url, {"action": "builddoc"})
-    check(said(body, "PDF généré"), "génération du PDF brouillon")
-    admin.request(BASE + "/document.php?modulepart=dolifisc&entity=1&file=CA3-2026-06/CA3-2026-06.pdf")
-    check(admin.raw.startswith(b"%PDF"), "téléchargement du brouillon")
+    status, body = admin.post(url, {"action": "recalculate", "field_29": "1 260"})
+    check(said(body, "Déclaration recalculée") and card_value(body, "29") == "1260", "une saisie en cours est gardée par le recalcul")
+    admin.post(url, {"action": "savevalues", "field_29": "1 250"})
 
     token = admin.token(MODULE + "/index.php")
     status, body = admin.request(url + "&action=validate&token=" + token)
@@ -198,17 +191,10 @@ def run():
     check(card_value(body, "29") == "1250", "modification d'une déclaration validée refusée")
     status, body = admin.request(url + "&action=delete&token=" + admin.token(MODULE + "/index.php"))
     check("Supprimer définitivement" not in text_of(body), "pas de confirmation de suppression sur une validée")
-    pdf = BASE + "/document.php?modulepart=dolifisc&entity=1&file=CA3-2026-06/CA3-2026-06.pdf"
-    admin.request(pdf)
-    final = admin.raw
-    status, body = admin.post(url, {"action": "builddoc"})
-    check(said(body, "plus un brouillon") and not said(body, "PDF généré"), "pas de régénération du PDF d'une validée")
-    admin.request(pdf)
-    check(final.startswith(b"%PDF") and admin.raw == final, "PDF définitif inchangé")
     admin.post(url, {"action": "confirm_delete", "confirm": "yes"})
     check("CA3-2026-06" in declaration_ids(admin), "suppression d'une déclaration validée refusée")
     status, body = admin.request(url + "&action=unvalidate&token=" + admin.token(MODULE + "/index.php"))
-    check("Le PDF définitif sera supprimé" in text_of(body), "demande de confirmation de dévalidation")
+    check("Repasser la déclaration en brouillon" in text_of(body), "demande de confirmation de dévalidation")
     status, body = admin.post(url, {"action": "confirm_unvalidate", "confirm": "yes"})
     check(said(body, "repassée en brouillon"), "dévalidation")
 
@@ -217,21 +203,19 @@ def run():
     page_ok(reader, MODULE + "/index.php", "lecteur : tableau de bord")
     body = page_ok(reader, MODULE + "/card.php?id=%d" % march, "lecteur : fiche")
     body = page_ok(reader, url, "lecteur : brouillon")
-    check('name="action" value="recalculate"' not in body and 'name="field_29"' not in body, "lecteur : aucun bouton de modification")
+    check('value="recalculate"' not in body and 'name="field_29"' not in body, "lecteur : aucun bouton de modification")
     body = page_ok(reader, MODULE + "/detail.php?id=%d&line=A1" % march, "lecteur : détail", ["FA2603-0001", "Non autorisé"])
     check("DFT Client" not in body, "lecteur sans droit tiers : noms masqués")
     check("Contrôle avec la comptabilité" in text_of(card), "administrateur : contrôle avec la comptabilité")
     check("Contrôle avec la comptabilité" not in text_of(reader.request(MODULE + "/card.php?id=%d" % march)[1]),
           "lecteur sans droit comptable : pas de contrôle avec la comptabilité")
     page_ok(reader, MODULE + "/anomalies.php?id=%d" % march, "lecteur : anomalies")
-    reader.request(document)
-    check(reader.raw.startswith(b"%PDF"), "lecteur non administrateur : téléchargement du PDF autorisé")
     for path in ("CA3-2026-03/../../../conf.php", "../../mysql/ibdata1"):
         reader.request(BASE + "/document.php?modulepart=dolifisc&entity=1&file=" + path)
         check(not reader.raw.startswith(b"%PDF") and b"dolibarr_main_db" not in reader.raw, "lecteur : chemin refusé " + path)
     reader_token = reader.token(MODULE + "/index.php") or reader.token(url)
     for action in ({"action": "recalculate"}, {"action": "savevalues", "field_29": "7"}, {"action": "confirm_validate", "confirm": "yes"},
-                   {"action": "confirm_delete", "confirm": "yes"}, {"action": "builddoc"}):
+                   {"action": "confirm_delete", "confirm": "yes"}):
         status, body = reader.post(url, action, token=reader_token or "x")
         check(refused(status, body), "lecteur : action refusée " + action["action"])
     status, body = reader.post(MODULE + "/card.php", data, token=reader_token or "x")
@@ -243,14 +227,14 @@ def run():
         check(refused(status, body), "lecteur : " + page + " refusé")
     check(card_value(admin.request(url)[1], "29") == "1250", "rien n'a été modifié par le lecteur")
 
+    accounting_entries(admin, reader, march)
+
     # No right, then external user
     for login in ("dfsans", "dfexterne"):
         other = Session(login, PASSWORD)
-        for page in ("/index.php", "/card.php?id=%d" % march, "/detail.php?id=%d&line=A1" % march, "/anomalies.php?id=%d" % march, "/admin/setup.php"):
+        for page in ("/index.php", "/card.php?id=%d" % march, "/detail.php?id=%d&line=A1" % march, "/anomalies.php?id=%d" % march, "/entries.php?id=%d" % march, "/admin/setup.php"):
             status, body = other.request(MODULE + page)
             check("mod-dolifisc" not in body, login + " : " + page + " refusé")
-        other.request(document)
-        check(not other.raw.startswith(b"%PDF"), login + " : téléchargement du PDF refusé")
 
     # Filing, then deletion of a draft
     admin.post(url, {"action": "confirm_validate", "confirm": "yes"})
@@ -276,9 +260,8 @@ def run():
 
     # Setup
     setup = MODULE + "/admin/setup.php"
-    values = {"action": "update", "DOLIFISC_PERIODICITY": "quarterly", "DOLIFISC_DEADLINE_DAY": "19", "DOLIFISC_PAYMENT_MODE": "transfer",
-              "DOLIFISC_SIE_ADDRESS": "SIE de démonstration\n1 place des Finances\n75001 Paris", "DOLIFISC_SIGNER_NAME": "A. Dupont",
-              "DOLIFISC_SIGNER_PHONE": "01 02 03 04 05", "DOLIFISC_IMMO_ACCOUNT_PREFIXES": "2", "DOLIFISC_ASSET_SALE_ACCOUNT_PREFIXES": "775",
+    values = {"action": "update", "DOLIFISC_PERIODICITY": "quarterly", "DOLIFISC_DEADLINE_DAY": "19",
+              "DOLIFISC_IMMO_ACCOUNT_PREFIXES": "2", "DOLIFISC_ASSET_SALE_ACCOUNT_PREFIXES": "775",
               "DOLIFISC_RC_DEFAULT_RATE": "20", "new_value": "624", "new_direction": "purchase", "new_type": "account",
               "new_target_purchase": "no_deduction", "new_target_sale": "sale_taxed"}
     admin.post(setup, values, token=False)
@@ -286,23 +269,20 @@ def run():
     status, body = admin.post(setup, values)
     check('name="delete_rule[]" value="0"' in body and "TVA non déductible" in text_of(body), "règle ajoutée")
     check(re.search(r'value="quarterly" selected', body) is not None, "périodicité enregistrée")
-    check("SIE de démonstration\n1 place" in html.unescape(body).replace("\r", ""), "adresse du SIE sur plusieurs lignes conservée")
     page_ok(admin, MODULE + "/index.php", "tableau de bord trimestriel", ["Trimestrielle", "2026-T3"])
     values.update({"DOLIFISC_PERIODICITY": "monthly", "DOLIFISC_DEADLINE_DAY": "15", "new_value": "bad value;", "delete_rule[]": ["0"]})
     status, body = admin.post(setup, values)
     check('name="delete_rule[]"' not in body, "règle supprimée")
     check(said(body, "Règle refusée"), "règle invalide refusée")
 
-    values.update({"new_value": "", "DOLIFISC_DEADLINE_DAY": "31", "DOLIFISC_RC_DEFAULT_RATE": "abc", "DOLIFISC_SIE_CODE": "75 01",
-                   "DOLIFISC_DOSSIER_KEY": "123", "DOLIFISC_SIGNER_NAME": "N" * 41, "DOLIFISC_SIGNER_PHONE": "appeler",
-                   "DOLIFISC_PERIODICITY": "weekly", "DOLIFISC_SIGN_PLACE": "Lyon"})
+    values.update({"new_value": "", "DOLIFISC_DEADLINE_DAY": "31", "DOLIFISC_RC_DEFAULT_RATE": "abc", "DOLIFISC_IMMO_ACCOUNT_PREFIXES": "2;205",
+                   "DOLIFISC_ASSET_SALE_ACCOUNT_PREFIXES": "7" * 65, "DOLIFISC_PERIODICITY": "weekly"})
     status, body = admin.post(setup, values)
-    for message in ("de 1 à 28", "un taux supérieur à 0", "format non accepté", "2 caractères au plus", "40 caractères au plus",
+    for message in ("de 1 à 28", "un taux supérieur à 0", "format non accepté", "64 caractères au plus",
                     "valeur non proposée", "Les autres réglages sont enregistrés"):
         check(said(body, message), "configuration : message « " + message + " »")
     body = admin.request(setup)[1]
-    check('value="15"' in body and 'value="A. Dupont"' in body and 'value="01 02 03 04 05"' in body, "configuration : valeurs précédentes conservées")
-    check('value="Lyon"' in body, "configuration : réglage valide enregistré")
+    check('value="15"' in body and 'value="775"' in body and 'value="2"' in body, "configuration : valeurs précédentes conservées")
 
     forms_of_all_regimes(admin, reader=Session("dflecteur", PASSWORD))
 
@@ -315,6 +295,31 @@ def run():
     lines = [line for line in log.splitlines() if "dolifisc" in line.lower()]
     check(not lines, "erreurs PHP du module dans le journal : " + "\n".join(lines[:10]))
     finish()
+
+
+def accounting_entries(admin, reader, march):
+    """Entry of the CA3 of March: needs the accounts and the accounting period set by the integration test."""
+    url = MODULE + "/entries.php?id=%d" % march
+    page_ok(admin, url, "écritures : aperçu", ["Aperçu de l'écriture", "44571", "523,00", "1 293,00"], ["Enregistrer l'écriture"])
+    check("Générer les écritures comptables" in text_of(admin.request(MODULE + "/card.php?id=%d" % march)[1]), "fiche : bouton des écritures")
+    for action in ("createentries", "confirm_deleteentries"):
+        for session, token, who in ((admin, False, "sans jeton"), (reader, True, "lecteur")):
+            status, body = session.post(url, {"action": action, "confirm": "yes"}, token=token)
+            check(refused(status, body) or said(body, "Jeton de sécurité"), "écritures %s refusé %s" % (action, who))
+    check(refused(*reader.request(url)), "écritures : page refusée au lecteur sans droit de comptabilité")
+    check(refused(*admin.request(MODULE + "/entries.php?id=999999")), "écritures : déclaration inexistante")
+    page_ok(admin, url, "écritures : toujours rien", ["Aperçu de l'écriture"])
+    status, body = admin.post(url, {"action": "createentries"})
+    check(said(body, "Écriture enregistrée dans le grand livre"), "écritures : création")
+    page_ok(admin, url, "écritures : enregistrées", ["Écriture dans le grand livre", "44551", "Supprimer l'écriture"])
+    status, body = admin.post(url, {"action": "createentries"})
+    check(said(body, "est dans le grand livre : supprimez-la"), "écritures : pas de doublon")
+    status, body = admin.post(url.replace("entries.php", "card.php"), {"action": "confirm_unvalidate", "confirm": "yes"})
+    check("Déposée" in text_of(body) or "Validée" in text_of(body), "écritures : déclaration toujours validée")
+    status, body = admin.request(url + "&action=deleteentries&token=" + admin.token(url))
+    check("Supprimer du grand livre toutes les lignes" in text_of(body), "écritures : demande de confirmation")
+    status, body = admin.post(url, {"action": "confirm_deleteentries", "confirm": "yes"})
+    check(said(body, "Écriture supprimée du grand livre"), "écritures : suppression")
 
 
 def new_declaration(session, form, start, end):
@@ -338,7 +343,7 @@ def forms_of_all_regimes(admin, reader):
         check('name="form" value="%s"' % code in body, "formulaire choisi " + code)
     page_ok(admin, MODULE + "/admin/about.php", "à propos : tous les formulaires", list(numbers.values()))
 
-    # Declarations validated by the integration test: card, anomalies, detail and PDF
+    # Declarations validated by the integration test: card, anomalies and detail
     ids = declaration_ids(admin)
     expected = {
         "3310A-2026-07": ("47", "100", ["Taxes assimilées", "145"]),
@@ -353,12 +358,8 @@ def forms_of_all_regimes(admin, reader):
         url = MODULE + "/card.php?id=%d" % ids[ref]
         body = page_ok(admin, url, "fiche " + ref, texts + [ref])
         check(card_value(body, field) == value, "%s : case %s = %s, lue %s" % (ref, field, value, card_value(body, field)))
-        page_ok(admin, url + "&hideempty=1", "fiche sans lignes vides " + ref)
+        page_ok(admin, url + "&showall=1", "fiche avec toutes les lignes " + ref)
         page_ok(admin, MODULE + "/anomalies.php?id=%d" % ids[ref], "anomalies " + ref)
-        admin.request(BASE + "/document.php?modulepart=dolifisc&entity=1&file=%s/%s.pdf" % (ref, ref))
-        check(admin.raw.startswith(b"%PDF"), "téléchargement du PDF " + ref)
-        reader.request(BASE + "/document.php?modulepart=dolifisc&entity=1&file=%s/%s.pdf" % (ref, ref))
-        check(reader.raw.startswith(b"%PDF"), "lecteur : téléchargement du PDF " + ref)
         page_ok(reader, url, "lecteur : fiche " + ref)
     if "CA12-2026-03" in ids:
         page_ok(admin, MODULE + "/detail.php?id=%d&line=5A" % ids["CA12-2026-03"], "détail CA12 5A", ["SI2603"])
@@ -370,13 +371,11 @@ def forms_of_all_regimes(admin, reader):
         status, body = admin.post(url, {"action": "savevalues", "field_55_N": "1 234,5", "field_47_B": "20 000", "field_81_1_I": 'Parc <b>éolien</b> " >', "field_ALONE": "1"})
         check(said(body, "Saisies enregistrées"), "3310-A : saisies")
         check(card_value(body, "47") == "200", "3310-A : taxe calculée sur la base saisie, lue " + str(card_value(body, "47")))
-        check("1234,5" in text_of(body).replace("\u202f", "").replace("\xa0", "").replace(" ", ""), "3310-A : quantité décimale affichée")
+        check('value="1234,5"' in body, "3310-A : quantité décimale affichée")
         typed = re.search(r'name="field_81_1_I"[^>]*value="([^"]*)"', body)
         check(typed is not None and "<" not in typed.group(1) and ">" not in typed.group(1) and "&gt;" in typed.group(1), "3310-A : texte échappé dans le champ, lu " + str(typed and typed.group(1)))
         status, body = admin.post(url, {"action": "savevalues", "field_55_N": "douze"})
         check(said(body, "Montants refusés"), "3310-A : quantité invalide refusée")
-        status, body = admin.post(url, {"action": "builddoc"})
-        check(said(body, "PDF généré"), "3310-A : PDF brouillon")
         remove(admin, url)
 
     # A refund request without any source, then a CA12A and a CA12 of 2027
@@ -389,8 +388,6 @@ def forms_of_all_regimes(admin, reader):
     url = new_declaration(admin, "CA12A", "2025-04-01", "2026-03-31")
     if url:
         body = page_ok(admin, url, "CA12A décalée", ["3517-AGR-SD", "05/08/2026"])
-        status, body = admin.post(url, {"action": "builddoc"})
-        check(said(body, "PDF généré"), "CA12A : PDF brouillon")
         remove(admin, url)
     url = new_declaration(admin, "CA12", "2027-01-01", "2027-12-31")
     if url:
@@ -406,10 +403,9 @@ def forms_of_all_regimes(admin, reader):
 
     # The regime drives the dashboard and the proposed form
     setup = MODULE + "/admin/setup.php"
-    values = {"action": "update", "DOLIFISC_PERIODICITY": "monthly", "DOLIFISC_DEADLINE_DAY": "15", "DOLIFISC_PAYMENT_MODE": "transfer",
-              "DOLIFISC_SIE_ADDRESS": "SIE de démonstration\n1 place des Finances\n75001 Paris", "DOLIFISC_SIGNER_NAME": "A. Dupont",
-              "DOLIFISC_SIGNER_PHONE": "01 02 03 04 05", "DOLIFISC_IMMO_ACCOUNT_PREFIXES": "2", "DOLIFISC_ASSET_SALE_ACCOUNT_PREFIXES": "775",
-              "DOLIFISC_RC_DEFAULT_RATE": "20", "DOLIFISC_SIGNER_QUALITY": "gérant", "DOLIFISC_SIGN_PLACE": "Paris", "DOLIFISC_ACTIVITY": "Conseil"}
+    values = {"action": "update", "DOLIFISC_PERIODICITY": "monthly", "DOLIFISC_DEADLINE_DAY": "15",
+              "DOLIFISC_IMMO_ACCOUNT_PREFIXES": "2", "DOLIFISC_ASSET_SALE_ACCOUNT_PREFIXES": "775",
+              "DOLIFISC_RC_DEFAULT_RATE": "20"}
     for regime, texts, default in (("simplified", ["Réel simplifié", "3517-S-SD", "3514-SD"], "CA12"),
                                    ("agricultural", ["Simplifié agricole", "3517-AGR-SD"], "CA12A"),
                                    ("normal", ["Réel normal", "3310-CA3-SD"], "CA3")):

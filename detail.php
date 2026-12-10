@@ -71,8 +71,8 @@ print load_fiche_titre($langs->trans('DoliFiscDetailTitle', $line).' - '.$langs-
 print '<table class="border centpercent tableforfield marginbottomonly">';
 foreach ($boxes as $key => $field) {
 	print '<tr><td class="titlefield">'.dolifiscFieldLabel($field).'</td><td>';
-	print $langs->trans('DoliFiscColumnComputed').' : <strong>'.DoliFiscPdf::formatAmount((int) ($object->computed['computed'][$key] ?? 0)).'</strong>';
-	print ' - '.$langs->trans('DoliFiscColumnValue').' : <strong>'.DoliFiscPdf::formatAmount((int) ($object->computed['values'][$key] ?? 0)).'</strong>';
+	print $langs->trans('DoliFiscColumnComputed').' : <strong>'.dolifiscAmount((int) ($object->computed['computed'][$key] ?? 0)).'</strong>';
+	print ' - '.$langs->trans('DoliFiscColumnValue').' : <strong>'.dolifiscAmount((int) ($object->computed['values'][$key] ?? 0)).'</strong>';
 	print '</td></tr>';
 }
 print '</table>';

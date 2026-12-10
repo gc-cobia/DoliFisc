@@ -38,11 +38,11 @@ Une saisie à la main remplace toujours la valeur reprise.
 - Aucune case ne vient des factures : saisissez les bases, quantités et montants. Les taxes à taux ou tarif imprimé sur le formulaire sont calculées, ainsi que les tableaux de détail et le total.
 - Les quantités (kilomètres, hectolitres, véhicules...) acceptent les décimales.
 - Validez l'annexe, puis recalculez la CA3 de la même période.
-- Cochez « Annexe déposée sans déclaration CA3 » si vous n'êtes pas redevable de la TVA : les cases de paiement et de signature de la page 1 sont alors remplies et le total n'est pas reporté sur une CA3.
+- Cochez « Annexe déposée sans déclaration CA3 » si vous n'êtes pas redevable de la TVA : le total n'est alors pas reporté sur une CA3.
 
 ## CA12 (3517-S-SD)
 
-- La période est l'exercice : choisissez-le dans la liste (établie à partir du mois de début d'exercice réglé dans Dolibarr) ou indiquez ses dates avec « Autre période » (deux ans au plus). Un exercice qui ne se termine pas le 31 décembre est imprimé en CA12 E.
+- La période est l'exercice : choisissez-le dans la liste (établie à partir du mois de début d'exercice réglé dans Dolibarr) ou indiquez ses dates avec « Autre période » (deux ans au plus). Un exercice qui ne se termine pas le 31 décembre relève de la CA12 E.
 - Échéance indicative : deuxième jour ouvré suivant le 1er mai pour une clôture au 31 décembre, sinon dans les trois mois de la clôture.
 - Les importations n'ont pas de ligne : l'opération entière est écartée avec une erreur (un importateur relève en principe du réel normal).
 - La TVA des avoirs clients est portée ligne 25, celle des avoirs fournisseurs ligne 18.
@@ -56,7 +56,6 @@ Une saisie à la main remplace toujours la valeur reprise.
 
 ## 3514 (acompte du régime simplifié)
 
-- Le nom du signataire réglé dans la configuration est imprimé dans le cadre « Signature » ; la signature manuscrite reste à apposer.
 - La période est un semestre civil : premier semestre pour l'acompte de juillet, second pour celui de décembre.
 - Sans CA12 validée dans DoliFisc, saisissez la ligne 01 à la main.
 - Si la ligne 57 de la CA12 est inférieure à 1 000 €, aucun acompte n'est dû et la mention « Dispense de paiement » est proposée.

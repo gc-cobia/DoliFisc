@@ -18,26 +18,56 @@ class DoliFiscSettings
 	/** Constant => allowed values */
 	const CHOICES = array(
 		'DOLIFISC_REGIME' => array('normal', 'simplified', 'agricultural'),
-		'DOLIFISC_PERIODICITY' => array('monthly', 'quarterly'),
-		'DOLIFISC_PAYMENT_MODE' => array('transfer', 'imputation', 'none')
+		'DOLIFISC_PERIODICITY' => array('monthly', 'quarterly')
+	);
+
+	/** Account of the entries => setting of Dolibarr giving its default value ('' if none), account of the French chart */
+	const ACCOUNTS = array(
+		'DOLIFISC_ACCOUNT_COLLECTED' => array('ACCOUNTING_VAT_SOLD_ACCOUNT', '44571'),
+		'DOLIFISC_ACCOUNT_DEDUCTIBLE' => array('ACCOUNTING_VAT_BUY_ACCOUNT', '44566'),
+		// Dolibarr posts the VAT of the assets on the same account as the one of the other purchases
+		'DOLIFISC_ACCOUNT_ASSET' => array('ACCOUNTING_VAT_BUY_ACCOUNT', '44566'),
+		'DOLIFISC_ACCOUNT_REVERSE' => array('ACCOUNTING_VAT_BUY_REVERSE_CHARGES_CREDIT', '4452'),
+		'DOLIFISC_ACCOUNT_DUE' => array('ACCOUNTING_VAT_PAY_ACCOUNT', '44551'),
+		'DOLIFISC_ACCOUNT_CREDIT' => array('', '44567'),
+		'DOLIFISC_ACCOUNT_REFUND' => array('', '44583')
 	);
 
 	/** Constant => maximum number of characters */
 	const LENGTHS = array(
-		'DOLIFISC_SIE_ADDRESS' => 300, 'DOLIFISC_SIE_CODE' => 12, 'DOLIFISC_DOSSIER_NUMBER' => 16, 'DOLIFISC_DOSSIER_KEY' => 2,
-		'DOLIFISC_SIGNER_NAME' => 40, 'DOLIFISC_SIGNER_PHONE' => 24, 'DOLIFISC_SIGNER_QUALITY' => 40, 'DOLIFISC_SIGN_PLACE' => 40,
-		'DOLIFISC_ACTIVITY' => 80, 'DOLIFISC_IMMO_ACCOUNT_PREFIXES' => 64, 'DOLIFISC_ASSET_SALE_ACCOUNT_PREFIXES' => 64
+		'DOLIFISC_IMMO_ACCOUNT_PREFIXES' => 64, 'DOLIFISC_ASSET_SALE_ACCOUNT_PREFIXES' => 64
 	);
 
 	/** Constant => expected format of a non empty value */
 	const FORMATS = array(
-		'DOLIFISC_SIE_CODE' => '/^[A-Za-z0-9]+$/',
-		'DOLIFISC_DOSSIER_NUMBER' => '/^[A-Za-z0-9 ]+$/',
-		'DOLIFISC_DOSSIER_KEY' => '/^\d{2}$/',
-		'DOLIFISC_SIGNER_PHONE' => '/^[0-9+(). \-]+$/',
 		'DOLIFISC_IMMO_ACCOUNT_PREFIXES' => '/^[A-Za-z0-9]+( *, *[A-Za-z0-9]+)*$/',
 		'DOLIFISC_ASSET_SALE_ACCOUNT_PREFIXES' => '/^[A-Za-z0-9]+( *, *[A-Za-z0-9]+)*$/'
 	);
+
+	/**
+	 * @param string $name Constant of ACCOUNTS
+	 * @return string Account number
+	 */
+	public static function account($name)
+	{
+		list($dolibarr, $default) = self::ACCOUNTS[$name];
+		foreach (array($name, $dolibarr) as $constant) {
+			$account = $constant === '' ? '' : getDolGlobalString($constant);
+			// Dolibarr stores -1 for a list without choice
+			if ($account !== '' && $account !== '-1') {
+				return $account;
+			}
+		}
+		return $default;
+	}
+
+	/**
+	 * @return string Code of the journal of the entries
+	 */
+	public static function journal()
+	{
+		return getDolGlobalString('DOLIFISC_JOURNAL', 'OD');
+	}
 
 	/**
 	 * Checks a value typed in the setup: nothing is corrected silently.
@@ -58,8 +88,10 @@ class DoliFiscSettings
 			$rate = str_replace(',', '.', $value);
 			return (preg_match('/^\d{1,3}(\.\d{1,3})?$/', $rate) && (float) $rate > 0 && (float) $rate <= 100) ? '' : 'DoliFiscSetupErrorRate';
 		}
-		// A line break counts for one character, as in the browser
-		if (isset(self::LENGTHS[$name]) && mb_strlen(str_replace("\r\n", "\n", $value), 'UTF-8') > self::LENGTHS[$name]) {
+		if ($name === 'DOLIFISC_JOURNAL' || isset(self::ACCOUNTS[$name])) {
+			return preg_match('/^[A-Za-z0-9_\-]{0,32}$/D', $value) ? '' : 'DoliFiscSetupErrorFormat';
+		}
+		if (isset(self::LENGTHS[$name]) && mb_strlen($value, 'UTF-8') > self::LENGTHS[$name]) {
 			return 'DoliFiscSetupErrorLength';
 		}
 		if ($value !== '' && isset(self::FORMATS[$name]) && !preg_match(self::FORMATS[$name], $value)) {
@@ -149,49 +181,6 @@ class DoliFiscSettings
 	}
 
 	/**
-	 * Identification data printed on the forms.
-	 *
-	 * @return array<string,string>
-	 */
-	public static function identity()
-	{
-		global $mysoc;
-
-		$address = trim((string) $mysoc->address);
-		$town = trim($mysoc->zip.' '.$mysoc->town);
-		$siret = (string) preg_replace('/[^0-9A-Za-z]/', '', (string) $mysoc->idprof2);
-		$vat = strtoupper((string) preg_replace('/[^0-9A-Za-z]/', '', (string) $mysoc->tva_intra));
-		$sie = getDolGlobalString('DOLIFISC_SIE_ADDRESS');
-		$dossier = getDolGlobalString('DOLIFISC_DOSSIER_NUMBER');
-		$dossierKey = getDolGlobalString('DOLIFISC_DOSSIER_KEY');
-		$signer = getDolGlobalString('DOLIFISC_SIGNER_NAME');
-		$quality = getDolGlobalString('DOLIFISC_SIGNER_QUALITY');
-		// Some forms write the key of the VAT number then the SIRET, which starts with the SIREN
-		$complete = strlen($siret) === 14 && strlen($vat) === 13;
-
-		return array(
-			'company_name' => (string) $mysoc->name,
-			'company_address' => trim($address."\n".$town),
-			'company_block' => trim($mysoc->name."\n".$address."\n".$town),
-			'siret' => $siret,
-			'siren' => strlen($siret) === 14 ? substr($siret, 0, 9) : '',
-			'vat_number' => $vat,
-			'vat_siret' => $complete ? substr($vat, 0, 4).$siret : '',
-			'key_siret' => $complete ? substr($vat, 2, 2).$siret : '',
-			'sie_address' => $sie,
-			'sie_code' => getDolGlobalString('DOLIFISC_SIE_CODE'),
-			'dossier' => $dossier,
-			'dossier_key' => $dossierKey,
-			'dossier_full' => (string) preg_replace('/[^0-9A-Za-z]/', '', $dossier.$dossierKey),
-			'sign_name' => $signer,
-			'sign_name_quality' => trim($signer.($signer !== '' && $quality !== '' ? ', ' : '').$quality),
-			'sign_place' => getDolGlobalString('DOLIFISC_SIGN_PLACE', (string) $mysoc->town),
-			'activity' => getDolGlobalString('DOLIFISC_ACTIVITY'),
-			'phone' => getDolGlobalString('DOLIFISC_SIGNER_PHONE', (string) $mysoc->phone)
-		);
-	}
-
-	/**
 	 * @return string VAT regime: 'normal', 'simplified' or 'agricultural'
 	 */
 	public static function regime()
@@ -206,29 +195,5 @@ class DoliFiscSettings
 	public static function fiscalMonth()
 	{
 		return max(1, min(12, getDolGlobalInt('SOCIETE_FISCAL_MONTH_START', 1)));
-	}
-
-	/**
-	 * Information missing to print a complete form.
-	 *
-	 * @return string[] Translation keys
-	 */
-	public static function missingInformation()
-	{
-		$identity = self::identity();
-		$missing = array();
-		if ($identity['company_name'] === '' || $identity['company_address'] === '') {
-			$missing[] = 'DoliFiscMissingCompany';
-		}
-		if (strlen($identity['siret']) !== 14) {
-			$missing[] = 'DoliFiscMissingSiret';
-		}
-		if (strlen($identity['vat_number']) !== 13) {
-			$missing[] = 'DoliFiscMissingVatNumber';
-		}
-		if ($identity['sie_address'] === '') {
-			$missing[] = 'DoliFiscMissingSie';
-		}
-		return $missing;
 	}
 }

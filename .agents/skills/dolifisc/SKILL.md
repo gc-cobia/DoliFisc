@@ -60,11 +60,10 @@ dev/tests/run.sh lang         # translation keys used and defined, no lab: run a
 dev/tests/run.sh seed         # lab: test data set (third parties, invoices, users...)
 dev/tests/run.sh integration  # lab, after seed: expected amounts and statuses; DELETES every declaration of the lab
 dev/tests/run.sh http         # lab, after integration: pages, actions, tokens, permissions
-dev/tests/run.sh pdf <folder> # lab: PDFs with every box filled, for the visual check of the positions
 ```
 
 - `seed`, `integration` and `http` write to the lab database: **never run them, nor `all` (the default), on a lab holding an imported dump** (see below). Use a second lab.
-- Details (order, fresh lab, rendering PDFs to PNG): `docs/developpement.md`. These are plain PHP and Python scripts, not PHPUnit or Hurl: ignore `skill-doli-test-*`.
+- Details (order, fresh lab): `docs/developpement.md`. These are plain PHP and Python scripts, not PHPUnit or Hurl: ignore `skill-doli-test-*`.
 
 ## Local Test Lab (`dev/lab/`)
 

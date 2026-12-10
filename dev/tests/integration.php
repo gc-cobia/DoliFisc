@@ -30,7 +30,7 @@ if (($argv[1] ?? '') === '--create') {
 }
 
 // Fixed settings: the expected values depend on them
-foreach (array('DOLIFISC_MAPPING_RULES' => '', 'DOLIFISC_PAYMENT_MODE' => 'transfer', 'TAX_MODE_SELL_PRODUCT' => 'invoice', 'TAX_MODE_SELL_SERVICE' => 'payment', 'TAX_MODE_BUY_PRODUCT' => 'invoice', 'TAX_MODE_BUY_SERVICE' => 'payment') as $name => $value) {
+foreach (array('DOLIFISC_MAPPING_RULES' => '', 'TAX_MODE_SELL_PRODUCT' => 'invoice', 'TAX_MODE_SELL_SERVICE' => 'payment', 'TAX_MODE_BUY_PRODUCT' => 'invoice', 'TAX_MODE_BUY_SERVICE' => 'payment') as $name => $value) {
 	require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 	dolibarr_set_const($db, $name, $value, 'chaine', 0, '', $conf->entity);
 }
@@ -83,11 +83,11 @@ same(20.0, $february->credit_amount, 'February credit');
 $march = declaration('2026-03-01', '2026-03-31');
 same(0, $march->computed['values']['22'], 'no carry over from a draft');
 
-check($february->validate($user, $langs) > 0, 'validate February '.$february->error);
+check($february->validate($user) > 0, 'validate February '.$february->error);
 $march->fetch($march->id);
 $codes = array_column($march->blockingErrors(), 'code');
 check(in_array('CarryOverOutdated', $codes, true), 'March must be recalculated after the validation of February');
-same(-1, $march->validate($user, $langs), 'validation of an outdated March is refused');
+same(-1, $march->validate($user), 'validation of an outdated March is refused');
 check($march->calculate($user) > 0, 'recalculate March '.$march->error);
 $march->fetch($march->id);
 
@@ -115,7 +115,6 @@ $expected = array(
 boxes($march, $expected, 'March boxes');
 same(93.0, $march->amount_due, 'March amount due');
 same(0.0, $march->credit_amount, 'March credit');
-same(1, $march->computed['values']['PAY_VIR'], 'payment by bank transfer ticked');
 same(0, $march->computed['values']['0010'], 'not a nil declaration');
 same(array(), $march->blockingErrors(), 'no blocking error');
 
@@ -186,24 +185,94 @@ same(-1, $march->saveManual($user, array('29' => '-5')), 'negative entry refused
 check($march->saveManual($user, array('26' => '500', '29' => '', '22A' => '')) > 0, 'refund request without credit is stored');
 $codes = array_column($march->blockingErrors(), 'code');
 check(in_array('RefundBelowThreshold', $codes, true) && in_array('RefundAboveCredit', $codes, true), 'refund errors block');
-same(-1, $march->validate($user, $langs), 'blocked validation');
+same(-1, $march->validate($user), 'blocked validation');
 check($march->saveManual($user, array('26' => '')) > 0, 'remove the entry');
 $march->fetch($march->id);
 boxes($march, $expected, 'March boxes after removing the entries');
 
 // Life cycle
-check($march->generatePdf($langs) > 0, 'draft PDF '.$march->error);
-check(is_file($march->pdfPath()), 'draft PDF exists');
 same(-1, $march->unvalidate($user), 'a draft cannot be unvalidated');
 same(-1, $march->setFiled($user, '2026-04-10'), 'a draft cannot be filed');
-check($march->validate($user, $langs) > 0, 'validate March '.$march->error);
+check($march->validate($user) > 0, 'validate March '.$march->error);
 same(DoliFiscDeclaration::STATUS_VALIDATED, $march->status, 'validated');
 same(-1, $march->calculate($user), 'a validated declaration is not recalculated');
 same(-1, $march->saveManual($user, array('29' => '5')), 'a validated declaration is not modified');
 same(-1, $march->delete(), 'a validated declaration is not deleted');
 check($march->unvalidate($user) > 0, 'unvalidate');
-check(!is_file($march->pdfPath()), 'the final PDF is removed');
-check($march->validate($user, $langs) > 0, 'validate again');
+check($march->validate($user) > 0, 'validate again');
+
+/*
+ * Accounting entry of March, at the declared amounts: gross VAT of 1293 = 523 collected (460 on line 08, 50 on 9B, 11
+ * on 09, 2 on T6) + 760 self-assessed (Italy 200, Ireland 100, subcontracting 300, China 160) + 10 on line 15.
+ */
+$p = $db->prefix();
+$accounts = array('44571' => 'TVA collectée', '4452' => 'TVA intracommunautaire', '44566' => 'TVA déductible', '44567' => 'Crédit de TVA', '44551' => 'TVA à décaisser');
+foreach ($accounts as $number => $name) {
+	$db->query("DELETE FROM ".$p."accounting_account WHERE account_number = '".$number."' AND entity = ".((int) $conf->entity));
+}
+$db->query("DELETE FROM ".$p."accounting_bookkeeping WHERE doc_type = '".DoliFiscEntries::DOC_TYPE."'");
+$db->query("DELETE FROM ".$p."accounting_fiscalyear WHERE entity = ".((int) $conf->entity));
+$codes = static function () use ($db, $march) {
+	return array_column((new DoliFiscEntries($db, $march))->prepare()['errors'], 'code');
+};
+same(array('EntriesAccount', 'EntriesAccount', 'EntriesAccount', 'EntriesAccount', 'EntriesAccount', 'EntriesPeriod'), $codes(), 'no account, no accounting period');
+same(-1, $march->createEntries($user), 'entry refused without accounts');
+same('DoliFiscErrorEntriesBlocked', $march->error, 'error of the refused entry');
+foreach ($accounts as $number => $name) {
+	check((bool) $db->query("INSERT INTO ".$p."accounting_account (entity, datec, fk_pcg_version, pcg_type, account_number, account_parent, label, fk_accounting_category, active) SELECT ".((int) $conf->entity).", '".$db->idate(dol_now())."', pcg_version, 'THIRDPARTY', '".$number."', 0, '".$db->escape($name)."', 0, 1 FROM ".$p."accounting_system WHERE rowid = ".getDolGlobalInt('CHARTOFACCOUNTS')), 'account '.$number.' '.$db->lasterror());
+}
+check((bool) $db->query("INSERT INTO ".$p."accounting_fiscalyear (label, date_start, date_end, statut, entity, datec, fk_user_author) VALUES ('DFT-2026', '2026-01-01', '2026-12-31', 0, ".((int) $conf->entity).", '".$db->idate(dol_now())."', ".((int) $user->id).")"), 'accounting period '.$db->lasterror());
+(new BookKeeping($db))->loadFiscalPeriods(true);
+same(array(), $codes(), 'nothing forbids the entry');
+check($march->createEntries($user) > 0, 'create the entry '.$march->error);
+$posted = (new DoliFiscEntries($db, $march))->fetchLines();
+$moves = array();
+foreach ($posted as $line) {
+	$moves[] = $line->numero_compte.' '.(float) $line->debit.' '.(float) $line->credit;
+	same('OD', $line->code_journal, 'journal of the entry');
+	same('2026-03-31', substr($line->doc_date, 0, 10), 'date of the entry');
+}
+sort($moves);
+same(array('4452 760 0', '44551 0 93', '44566 0 200', '44566 0 960', '44566 10 0', '44567 0 20', '44571 0 20', '44571 523 0'), $moves, 'lines of the entry');
+same(1, count(array_unique(array_column($posted, 'piece_num'))), 'one piece');
+same(100.0, DoliFiscConsistency::check($db, $march)['collected']['books'] ?? null, 'the entry is not among the movements compared');
+same(-1, $march->createEntries($user), 'second entry refused');
+same('DoliFiscErrorEntriesExist', $march->error, 'error of the second entry');
+same(-1, $march->unvalidate($user), 'not unvalidated while its entry exists');
+same('DoliFiscErrorEntriesExist', $march->error, 'error of the refused unvalidation');
+$march->fetch($march->id);
+same(DoliFiscDeclaration::STATUS_VALIDATED, $march->status, 'still validated');
+
+// A validated or lettered line, or a closed accounting period, keeps the whole entry
+$one = (int) $posted[0]->rowid;
+$db->query("UPDATE ".$p."accounting_bookkeeping SET date_validated = '".$db->idate(dol_now())."' WHERE rowid = ".$one);
+same(-1, $march->deleteEntries(), 'entry with a validated line not deleted');
+same('DoliFiscErrorEntriesLocked', $march->error, 'error of the refused deletion');
+same(8, count((new DoliFiscEntries($db, $march))->fetchLines()), 'no line deleted');
+$db->query("UPDATE ".$p."accounting_bookkeeping SET date_validated = NULL, lettering_code = 'AAA' WHERE rowid = ".$one);
+same(-1, $march->deleteEntries(), 'entry with a lettered line not deleted');
+$db->query("UPDATE ".$p."accounting_bookkeeping SET lettering_code = NULL WHERE rowid = ".$one);
+$db->query("UPDATE ".$p."accounting_fiscalyear SET statut = 1 WHERE label = 'DFT-2026'");
+(new BookKeeping($db))->loadFiscalPeriods(true);
+same(-1, $march->deleteEntries(), 'entry of a closed period not deleted');
+same(8, count((new DoliFiscEntries($db, $march))->fetchLines()), 'no line deleted in a closed period');
+$db->query("UPDATE ".$p."accounting_fiscalyear SET statut = 0 WHERE label = 'DFT-2026'");
+(new BookKeeping($db))->loadFiscalPeriods(true);
+check($march->deleteEntries() > 0, 'delete the entry '.$march->error);
+same(array(), (new DoliFiscEntries($db, $march))->fetchLines(), 'entry deleted');
+same(-1, $march->deleteEntries(), 'nothing left to delete');
+check($march->unvalidate($user) > 0, 'unvalidate once the entry is deleted');
+same(-1, $march->createEntries($user), 'no entry of a draft');
+same('DoliFiscErrorEntriesDraft', $march->error, 'error of the entry of a draft');
+check($march->validate($user) > 0, 'validate a third time');
+
+// February: the credit to carry over
+$moves = array();
+foreach ((new DoliFiscEntries($db, $february))->prepare()['lines'] as $line) {
+	$moves[] = $line['account'].' '.$line['debit'].' '.$line['credit'];
+}
+same(array('44566 0 20', '44567 20 0'), $moves, 'entry of a credit');
+
 same(-1, $march->setFiled($user, '2026-13-40'), 'invalid filing date');
 check($march->setFiled($user, '2026-04-10') > 0, 'mark as filed');
 $march->fetch($march->id);
@@ -254,8 +323,7 @@ same(145.0, (float) $annex->amount_due, 'total of the annex');
 $july = declaration('2026-07-01', '2026-07-31');
 same(0, $july->computed['values']['29'], 'a draft annex is not taken over');
 check($july->hasDraftSources(), 'the draft annex is signalled');
-check($annex->validate($user, $langs) > 0, 'validate the annex '.$annex->error);
-check(is_file($annex->pdfPath()), 'PDF of the annex');
+check($annex->validate($user) > 0, 'validate the annex '.$annex->error);
 check($july->calculate($user) > 0, 'recalculate July');
 same(145, $july->computed['values']['29'], 'line 29 from the annex');
 same(145, $july->computed['values']['32'], 'July total to pay');
@@ -289,14 +357,12 @@ check($farm->delete() > 0, 'delete the CA12A');
 
 // Base of the instalments forced to 4000, then December instalment: 40 % = 1600
 check($march12->saveManual($user, array('57' => '4000')) > 0, 'manual base of the instalments');
-check($march12->validate($user, $langs) > 0, 'validate the CA12 '.$march12->error);
-check(is_file($march12->pdfPath()), 'PDF of the CA12');
+check($march12->validate($user) > 0, 'validate the CA12 '.$march12->error);
 $instalment = declaration('2026-07-01', '2026-12-31', '3514');
 same('3514-2026-S2', $instalment->ref, 'reference of the instalment');
 same(1600, $instalment->computed['values']['01'], '40 % of the base');
 same(1600, $instalment->computed['values']['03'], 'instalment to pay');
-same(1, $instalment->computed['values']['PAY_VIR'], 'payment of the instalment ticked');
-check($instalment->validate($user, $langs) > 0, 'validate the instalment '.$instalment->error);
+check($instalment->validate($user) > 0, 'validate the instalment '.$instalment->error);
 
 /*
  * CA12 of April to December: sales of 2200 (April 1500, May 700) / 440. Instalment of December 1600 on 30.
@@ -313,15 +379,13 @@ boxes($annual, array(
 	'35' => 1160, 'VII_b' => 1160, 'VII_c' => 1160, 'VII_d' => 1000, 'VII_e' => 160, '49' => 1160, '50' => 1000, '51' => 160, '57' => 440
 ), 'CA12 of April to December');
 same(1160.0, (float) $annual->credit_amount, 'CA12 credit');
-check($annual->validate($user, $langs) > 0, 'validate the second CA12 '.$annual->error);
+check($annual->validate($user) > 0, 'validate the second CA12 '.$annual->error);
 
 $request = declaration('2026-04-01', '2026-12-31', '3519');
 same(1000, $request->computed['values']['R'], 'refund taken from frame VII');
-same(1, $request->computed['values']['ACCOUNT'], 'paid on the account');
 same(array('RefundOnAnnualReturn'), array_column($request->getForm()->carryWarnings($request->computed['carry']), 'code'), 'warning of the annual regime');
 same(array(), $request->blockingErrors(), 'refund request valid');
-check($request->validate($user, $langs) > 0, 'validate the request '.$request->error);
-check(is_file($request->pdfPath()), 'PDF of the request');
+check($request->validate($user) > 0, 'validate the request '.$request->error);
 
 // The next CA12 takes the credit carried forward
 $next = declaration('2027-01-01', '2027-12-31', 'CA12');
@@ -362,11 +426,10 @@ same(array(), $draft->rounded, 'nothing rounded');
 // Two objects of the same draft: one validates, the other still believes in a draft
 $stale = new DoliFiscDeclaration($db);
 $stale->fetch($draft->id);
-check($draft->validate($user, $langs) > 0, 'validate October '.$draft->error);
-$pdf = hash_file('sha256', $draft->pdfPath());
-foreach (array('calculate', 'saveManual', 'validate', 'delete', 'generatePdf') as $method) {
+check($draft->validate($user) > 0, 'validate October '.$draft->error);
+foreach (array('calculate', 'saveManual', 'validate', 'delete') as $method) {
 	$stale->error = '';
-	$arguments = array('calculate' => array($user), 'saveManual' => array($user, array('29' => '5')), 'validate' => array($user, $langs), 'delete' => array(), 'generatePdf' => array($langs));
+	$arguments = array('calculate' => array($user), 'saveManual' => array($user, array('29' => '5')), 'validate' => array($user), 'delete' => array());
 	same(-1, $stale->$method(...$arguments[$method]), 'outdated draft: '.$method.' refused');
 	same('DoliFiscErrorConcurrent', $stale->error, 'outdated draft: '.$method.' error');
 }
@@ -374,10 +437,7 @@ $draft->fetch($draft->id);
 same(DoliFiscDeclaration::STATUS_VALIDATED, $draft->status, 'still validated');
 same(0, $draft->computed['values']['29'], 'values unchanged');
 
-// The final PDF is not written again, the deadline no longer follows the setup
-same(-1, $draft->generatePdf($langs), 'no PDF generation on a validated declaration');
-same('DoliFiscErrorNotDraft', $draft->error, 'not a draft');
-same($pdf, hash_file('sha256', $draft->pdfPath()), 'final PDF unchanged');
+// The deadline no longer follows the setup
 $deadline = $draft->deadline();
 $day = getDolGlobalString('DOLIFISC_DEADLINE_DAY', '15');
 $otherDay = $day === '24' ? '23' : '24';
@@ -434,19 +494,9 @@ for ($round = 0; $round < 3; $round++) {
 	$db->query("DELETE FROM ".$db->prefix()."dolifisc_declaration WHERE period_start = '2026-11-01'");
 }
 
-// Long texts: wrapped on the lines available, then cut, never wider than the box
-$measure = static function ($text) {
-	return (float) mb_strlen($text, 'UTF-8');
-};
-same(array('lines' => array('abc def'), 'cut' => false), DoliFiscPdf::wrap('abc def', 10, 2, $measure), 'one line');
-same(array('lines' => array('abc def', 'ghi'), 'cut' => false), DoliFiscPdf::wrap('abc def ghi', 8, 2, $measure), 'two lines');
-same(array('lines' => array('abc def', 'ghi jkl…'), 'cut' => true), DoliFiscPdf::wrap('abc def ghi jkl mno', 8, 2, $measure), 'cut after two lines');
-same(array('lines' => array('abcd', 'efg…'), 'cut' => true), DoliFiscPdf::wrap('abcdefghij', 4, 2, $measure), 'a word wider than the box');
-
-// Every form produces its draft PDF
+// Every form can be prepared
 foreach (DoliFiscForms::codes() as $code) {
 	$any = $code === '3514' ? declaration('2026-01-01', '2026-06-30', $code) : declaration('2026-08-01', '2026-08-31', $code);
-	check($any->generatePdf($langs) > 0 && is_file($any->pdfPath()), 'draft PDF of '.$code.' '.$any->error);
 	check($any->delete() > 0, 'delete the draft of '.$code);
 }
 

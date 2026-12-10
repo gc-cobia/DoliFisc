@@ -10,21 +10,22 @@
 
 declare(strict_types=1);
 
-require_once __DIR__.'/form.class.php';
+require_once __DIR__.'/taxform.class.php';
 require_once __DIR__.'/../classifier.class.php';
 
 /**
  * 3310-CA3-SD, vintage 2026 (cerfa 10963*31, 3 pages).
  */
-class DoliFiscFormCA3 extends DoliFiscForm
+class DoliFiscFormCA3 extends DoliFiscTaxForm
 {
 	public $code = 'CA3';
 	public $number = '3310-CA3-SD';
 	public $vintage = 2026;
-	public $pdfFile = '3310-ca3-sd.pdf';
 	public $label = 'DoliFiscFormCA3';
 	public $refPrefix = 'CA3';
 	public $sources = array('CA3', '3310A');
+	public $mainFields = array('A1', '08_B', '08_T', '16', '19', '20', '22', '23', '25', 'TD', '26', '27', '28', '32');
+	public $summaryFields = array('16', '23', 'TD', '25');
 
 	// Refund thresholds (notice 3310-NOT-CA3-SD, line 26)
 	const REFUND_MIN = 760;
@@ -38,13 +39,6 @@ class DoliFiscFormCA3 extends DoliFiscForm
 		'I1' => '0210', 'I2' => '0211', 'I3' => '0212', 'I4' => '0213', 'I5' => '0214', 'I6' => '0215'
 	);
 
-	// Right edge of the amount columns and vertical offset of the baseline from the top of the dotted line
-	const X_A = 296.5;
-	const X_E = 576.5;
-	const X_BASE = 502.5;
-	const X_TAX = 576.5;
-	const BASELINE = 4.0;
-
 	public function getSections(): array
 	{
 		return array(
@@ -55,8 +49,7 @@ class DoliFiscFormCA3 extends DoliFiscForm
 			'deductible' => 'DoliFiscSectionDeductible',
 			'result' => 'DoliFiscSectionResult',
 			'energy' => 'DoliFiscSectionEnergy',
-			'total' => 'DoliFiscSectionTotal',
-			'payment' => 'DoliFiscSectionPayment'
+			'total' => 'DoliFiscSectionTotal'
 		);
 	}
 
@@ -64,18 +57,13 @@ class DoliFiscFormCA3 extends DoliFiscForm
 	 * @param string $section Section
 	 * @param string $line    Line number printed on the form
 	 * @param string $code    Four digit code
-	 * @param int    $page    Page
-	 * @param float  $right   Right edge of the column
-	 * @param float  $top     Top of the dotted line
-	 * @param float  $width   Width available
 	 * @return array<string,mixed>
 	 */
-	private function amount(string $section, string $line, string $code, int $page, float $right, float $top, float $width = 62): array
+	private function amount(string $section, string $line, string $code = ''): array
 	{
 		return array(
 			'type' => 'amount', 'section' => $section, 'line' => $line, 'code' => $code, 'column' => '',
-			'label' => 'DoliFiscCA3_'.$line,
-			'pos' => array($page, $right - $width, $right, $top + self::BASELINE)
+			'label' => 'DoliFiscCA3_'.$line
 		);
 	}
 
@@ -83,43 +71,31 @@ class DoliFiscFormCA3 extends DoliFiscForm
 	{
 		$f = array();
 
-		// Page 1: references printed by the administration, typed from the preprinted return
-		foreach (array('CM' => array(276.0, 300.0), 'OPT' => array(302.0, 322.0), 'CODE_SERVICE' => array(324.0, 376.0), 'REGIME' => array(379.0, 433.0)) as $key => $x) {
-			$f[$key] = array('type' => 'text', 'section' => 'options', 'line' => '', 'code' => '', 'column' => '', 'label' => 'DoliFiscCA12_'.$key, 'max' => 6, 'pos' => array(1, $x[0], $x[1], 291.0, 'C'));
-		}
-
 		// Page 1: options
-		$checks = array('0001' => 365.2, '0005' => 403.0, '0010' => 428.1);
-		foreach ($checks as $code => $y) {
-			$f[(string) $code] = array('type' => 'check', 'section' => 'options', 'line' => '', 'code' => (string) $code, 'column' => '', 'label' => 'DoliFiscCA3_C'.$code, 'pos' => array(1, 556.9, $y));
+		foreach (array('0001', '0005', '0010') as $code) {
+			$f[$code] = $this->field('check', 'options', '', 'DoliFiscCA3_C'.$code, array('code' => $code));
 		}
 
 		// Page 2, frame A
-		$taxed = array('A1' => array('0979', 48.0), 'A2' => array('0981', 65.0), 'A3' => array('0044', 88.4), 'A4' => array('0056', 110.3), 'A5' => array('0051', 136.2), 'B1' => array('0048', 165.8), 'B2' => array('0031', 183.4), 'B3' => array('0030', 201.0), 'B4' => array('0040', 226.6), 'B5' => array('0036', 250.7));
-		foreach ($taxed as $line => $def) {
-			$f[$line] = $this->amount('taxed', $line, $def[0], 2, self::X_A, $def[1]);
+		$taxed = array('A1' => '0979', 'A2' => '0981', 'A3' => '0044', 'A4' => '0056', 'A5' => '0051', 'B1' => '0048', 'B2' => '0031', 'B3' => '0030', 'B4' => '0040', 'B5' => '0036');
+		foreach ($taxed as $line => $code) {
+			$f[$line] = $this->amount('taxed', $line, $code);
 			$f[$line]['source'] = array($line, 'base');
 		}
-		$untaxed = array('E1' => array('0032', 48.0), 'E2' => array('0033', 65.0), 'E3' => array('0047', 88.4), 'E4' => array('0052', 110.3), 'E5' => array('0053', 136.2), 'E6' => array('0054', 165.8), 'F1' => array('0055', 183.4), 'F2' => array('0034', 201.0), 'F3' => array('0029', 226.6), 'F4' => array('0049', 250.7), 'F5' => array('0050', 270.7), 'F6' => array('0037', 288.3), 'F7' => array('0043', 309.9), 'F8' => array('0039', 331.5), 'F9' => array('0061', 349.1));
-		foreach ($untaxed as $line => $def) {
-			$f[$line] = $this->amount('untaxed', $line, $def[0], 2, self::X_E, $def[1]);
+		$untaxed = array('E1' => '0032', 'E2' => '0033', 'E3' => '0047', 'E4' => '0052', 'E5' => '0053', 'E6' => '0054', 'F1' => '0055', 'F2' => '0034', 'F3' => '0029', 'F4' => '0049', 'F5' => '0050', 'F6' => '0037', 'F7' => '0043', 'F8' => '0039', 'F9' => '0061');
+		foreach ($untaxed as $line => $code) {
+			$f[$line] = $this->amount('untaxed', $line, $code);
 			$f[$line]['source'] = array($line, 'base');
 		}
 
 		// Frame B: gross VAT
-		$rateTops = array(
-			'08' => 411.6, '09' => 425.8, '9B' => 439.9, '10' => 471.1, '11' => 485.2,
-			'T1' => 516.4, 'T2' => 530.5, 'TC' => 544.7, 'T3' => 558.8, 'T4' => 573.0, 'T5' => 587.1, 'T6' => 601.3, 'T7' => 615.4, '13' => 629.6,
-			'P1' => 660.7, 'P2' => 674.9,
-			'I1' => 706.0, 'I2' => 720.2, 'I3' => 734.3, 'I4' => 748.5, 'I5' => 762.6, 'I6' => 776.8
-		);
 		$taxFields = array();
 		foreach (self::RATE_LINES as $line => $code) {
 			$line = (string) $line;
-			$base = $this->amount('gross', $line, $code, 2, self::X_BASE, $rateTops[$line]);
+			$base = $this->amount('gross', $line, $code);
 			$base['column'] = 'base';
 			$base['source'] = array($line, 'base');
-			$tax = $this->amount('gross', $line, $code, 2, self::X_TAX, $rateTops[$line]);
+			$tax = $this->amount('gross', $line, $code);
 			$tax['column'] = 'tax';
 			$tax['source'] = array($line, 'vat');
 			$f[$line.'_B'] = $base;
@@ -127,105 +103,63 @@ class DoliFiscFormCA3 extends DoliFiscForm
 			$taxFields[] = $line.'_T';
 		}
 
-		$f['15'] = $this->amount('gross', '15', '0600', 2, self::X_TAX, 797.7);
+		$f['15'] = $this->amount('gross', '15', '0600');
 		$f['15']['source'] = array('15', 'vat');
-		$f['15a'] = $this->amount('gross', '15a', '', 2, 327.5, 790.7, 44);
-		$f['15b'] = $this->amount('gross', '15b', '', 2, 398.5, 804.5, 44);
-		$f['5B'] = $this->amount('gross', '5B', '0602', 2, self::X_TAX, 818.4);
+		$f['15a'] = $this->amount('gross', '15a');
+		$f['15b'] = $this->amount('gross', '15b');
+		$f['5B'] = $this->amount('gross', '5B', '0602');
 
 		// Page 3
-		$f['16'] = $this->amount('gross', '16', '', 3, self::X_TAX, 18.0);
+		$f['16'] = $this->amount('gross', '16');
 		$f['16']['formula'] = array('plus' => array_merge($taxFields, array('15', '5B')), 'minus' => array());
-		$f['17'] = $this->amount('gross', '17', '0035', 3, self::X_TAX, 31.6);
+		$f['17'] = $this->amount('gross', '17', '0035');
 		$f['17']['source'] = array('17', 'vat');
-		$f['18'] = $this->amount('gross', '18', '0038', 3, self::X_TAX, 45.1);
+		$f['18'] = $this->amount('gross', '18', '0038');
 		$f['18']['source'] = array('18', 'vat');
 
-		$f['19'] = $this->amount('deductible', '19', '0703', 3, self::X_TAX, 72.3);
+		$f['19'] = $this->amount('deductible', '19', '0703');
 		$f['19']['source'] = array('19', 'vat');
-		$f['20'] = $this->amount('deductible', '20', '0702', 3, self::X_TAX, 85.9);
+		$f['20'] = $this->amount('deductible', '20', '0702');
 		$f['20']['source'] = array('20', 'vat');
-		$f['21'] = $this->amount('deductible', '21', '0059', 3, self::X_TAX, 99.4);
+		$f['21'] = $this->amount('deductible', '21', '0059');
 		$f['21']['source'] = array('21', 'vat');
-		$f['21a'] = $this->amount('deductible', '21a', '', 3, 219.8, 107.8, 17);
-		$f['21b'] = $this->amount('deductible', '21b', '', 3, 293.2, 115.8, 20);
-		$f['21c'] = $this->amount('deductible', '21c', '', 3, 350.0, 123.9, 17);
+		$f['21a'] = $this->amount('deductible', '21a');
+		$f['21b'] = $this->amount('deductible', '21b');
+		$f['21c'] = $this->amount('deductible', '21c');
 		$f['21c']['source'] = array('21c', 'vat');
-		$f['22'] = $this->amount('deductible', '22', '8001', 3, self::X_TAX, 137.1);
-		$f['2C'] = $this->amount('deductible', '2C', '0603', 3, self::X_TAX, 150.7);
-		$f['22A'] = array('type' => 'text', 'section' => 'deductible', 'line' => '22A', 'code' => '', 'column' => '', 'label' => 'DoliFiscCA3_22A', 'pos' => array(3, 258.0, 291.0, 180.8, 'R'));
-		$f['23'] = $this->amount('deductible', '23', '', 3, 573.0, 164.8, 47);
+		$f['22'] = $this->amount('deductible', '22', '8001');
+		$f['2C'] = $this->amount('deductible', '2C', '0603');
+		$f['22A'] = $this->field('text', 'deductible', '22A', 'DoliFiscCA3_22A');
+		$f['23'] = $this->amount('deductible', '23');
 		$f['23']['formula'] = array('plus' => array('19', '20', '21', '22', '2C'), 'minus' => array());
-		$f['24'] = $this->amount('deductible', '24', '0710', 3, self::X_TAX, 181.9);
+		$f['24'] = $this->amount('deductible', '24', '0710');
 		$f['24']['source'] = array('24', 'vat');
-		$f['2E'] = $this->amount('deductible', '2E', '0711', 3, self::X_TAX, 202.4);
+		$f['2E'] = $this->amount('deductible', '2E', '0711');
 
-		$f['25'] = $this->amount('result', '25', '0705', 3, 294.0, 235.3);
+		$f['25'] = $this->amount('result', '25', '0705');
 		$f['25']['formula'] = array('plus' => array('23'), 'minus' => array('16'));
-		$f['TD'] = $this->amount('result', 'TD', '8900', 3, self::X_TAX, 235.3);
+		$f['TD'] = $this->amount('result', 'TD', '8900');
 		$f['TD']['formula'] = array('plus' => array('16'), 'minus' => array('23'));
 
-		// Energy excise
-		$columns = array('a' => 151.0, 'b' => 291.5, 'r' => 433.5, 'z' => 575.5);
-		$rows = array(
-			// row => array(top, line (b), code (b), line (a-b), code (a-b), line (Z), code (Z))
-			'1' => array(330.3, 'X1', '8100', 'Y1', '8110', 'Z1', '8120'),
-			'2' => array(352.4, 'X2', '8101', 'Y2', '8111', 'Z2', '8121'),
-			'3' => array(374.5, 'X3', '8102', 'Y3', '8112', 'Z3', '8122'),
-			'A' => array(400.7, 'XA', '8105', 'YA', '8115', '', ''),
-			'B' => array(430.8, '', '', '', '', 'ZB', '8125'),
-			'M1' => array(461.0, 'M1', '8200', 'M4', '8210', 'M7', '8220'),
-			'M2' => array(491.1, 'M2', '8201', 'M5', '8211', 'M8', '8221'),
-			'M3' => array(521.3, 'M3', '8202', 'M6', '8212', 'M9', '8222')
-		);
-		$constated = array();
-		$imputed = array();
-		$remaining = array();
-		$paid = array();
-		foreach ($rows as $key => $row) {
-			if ($row[1] !== '') {
-				$a = 'a'.$row[1];
-				$f[$a] = $this->amount('energy', $a, '', 3, $columns['a'], $row[0]);
-				$constated[] = $a;
-				$f[$row[1]] = $this->amount('energy', $row[1], $row[2], 3, $columns['b'], $row[0]);
-				$imputed[] = $row[1];
-				$f[$row[3]] = $this->amount('energy', $row[3], $row[4], 3, $columns['r'], $row[0]);
-				$remaining[] = $row[3];
-			}
-			if ($row[5] !== '') {
-				$f[$row[5]] = $this->amount('energy', $row[5], $row[6], 3, $columns['z'], $row[0]);
-				$paid[] = $row[5];
-			}
-		}
-		$totals = array('aT' => array('a', $constated), 'X4' => array('b', $imputed), 'Y4' => array('r', $remaining), 'Z4' => array('z', $paid));
-		foreach ($totals as $line => $def) {
-			$f[$line] = $this->amount('energy', $line, '', 3, $columns[$def[0]], 558.3);
-			$f[$line]['formula'] = array('plus' => $def[1], 'minus' => array());
-		}
+		$this->energyFrame($f);
 
 		// Bottom of page 3
-		$f['26'] = $this->amount('total', '26', '8002', 3, 291.5, 610.1);
-		$f['AA'] = $this->amount('total', 'AA', '8005', 3, 291.5, 635.7);
-		$f['27'] = $this->amount('total', '27', '8003', 3, 291.5, 661.3);
+		$f['26'] = $this->amount('total', '26', '8002');
+		$f['AA'] = $this->amount('total', 'AA', '8005');
+		$f['27'] = $this->amount('total', '27', '8003');
 		$f['27']['formula'] = array('plus' => array('25'), 'minus' => array('26', 'AA'));
-		$f['Y5'] = $this->amount('total', 'Y5', '8113', 3, 291.5, 691.0);
-		$f['Y6'] = $this->amount('total', 'Y6', '8114', 3, 291.5, 724.6);
-		$f['X5'] = $this->amount('total', 'X5', '8103', 3, self::X_TAX, 610.1);
+		$f['Y5'] = $this->amount('total', 'Y5', '8113');
+		$f['Y6'] = $this->amount('total', 'Y6', '8114');
+		$f['X5'] = $this->amount('total', 'X5', '8103');
 		$f['X5']['formula'] = array('plus' => array('X4'), 'minus' => array());
-		$f['28'] = $this->amount('total', '28', '8901', 3, self::X_TAX, 635.7);
+		$f['28'] = $this->amount('total', '28', '8901');
 		$f['28']['formula'] = array('plus' => array('TD'), 'minus' => array('X5'));
-		$f['29'] = $this->amount('total', '29', '9979', 3, self::X_TAX, 661.3);
-		$f['Z5'] = $this->amount('total', 'Z5', '8123', 3, self::X_TAX, 691.0);
+		$f['29'] = $this->amount('total', '29', '9979');
+		$f['Z5'] = $this->amount('total', 'Z5', '8123');
 		$f['Z5']['formula'] = array('plus' => array('Z4'), 'minus' => array());
-		$f['AB'] = $this->amount('total', 'AB', '9991', 3, self::X_TAX, 724.6);
-		$f['32'] = $this->amount('total', '32', '9992', 3, self::X_TAX, 754.3);
+		$f['AB'] = $this->amount('total', 'AB', '9991');
+		$f['32'] = $this->amount('total', '32', '9992');
 		$f['32']['formula'] = array('plus' => array('28', '29', 'Z5'), 'minus' => array('AB'));
-
-		// Page 1: payment, signature
-		$f['PAY_VIR'] = array('type' => 'check', 'section' => 'payment', 'line' => '', 'code' => '', 'column' => '', 'label' => 'DoliFiscCA3_PAY_VIR', 'pos' => array(1, 197.85, 516.5));
-		$f['PAY_IMP'] = array('type' => 'check', 'section' => 'payment', 'line' => '', 'code' => '', 'column' => '', 'label' => 'DoliFiscCA3_PAY_IMP', 'pos' => array(1, 197.85, 531.2));
-		$f['NB_VIR'] = array('type' => 'text', 'section' => 'payment', 'line' => '', 'code' => '', 'column' => '', 'label' => 'DoliFiscCA3_NB_VIR', 'max' => 2, 'pos' => array(1, 394.5, 412.8, 521.0, 'C'));
-		$f['CORR'] = array('type' => 'text', 'section' => 'payment', 'line' => '', 'code' => '', 'column' => '', 'label' => 'DoliFiscCA3_CORR', 'multiline' => true, 'pos' => array(1, 20.0, 575.0, 582.0, 'L', 765.0));
 
 		return $f;
 	}
@@ -390,11 +324,6 @@ class DoliFiscFormCA3 extends DoliFiscForm
 		return '0010';
 	}
 
-	public function printZero(): array
-	{
-		return array('32');
-	}
-
 	public function carryOver(array $history, string $start, string $end): array
 	{
 		$previous = $this->latest($history, 'CA3', static function (array $entry) use ($start): bool {
@@ -410,13 +339,6 @@ class DoliFiscFormCA3 extends DoliFiscForm
 		);
 	}
 
-	public function defaults(array $values, array $context): array
-	{
-		$defaults = $this->paymentDefaults($this->amountDue($values), $context);
-		$defaults['NB_VIR'] = $defaults['PAY_VIR'] ? '1' : '';
-		return $defaults;
-	}
-
 	public function consistency(array $values, array $computed): ?array
 	{
 		$gross = 0;
@@ -428,40 +350,6 @@ class DoliFiscFormCA3 extends DoliFiscForm
 		return array(
 			'collected' => (float) ($gross - (int) ($values['21c'] ?? 0)),
 			'deductible' => (float) ((int) ($values['19'] ?? 0) + (int) ($values['20'] ?? 0) - (int) ($values['15'] ?? 0))
-		);
-	}
-
-	public function getHeaderPositions(): array
-	{
-		$siret = array();
-		for ($i = 0; $i < 9; $i++) {
-			$siret[] = 247.3 + $i * 10.96;
-		}
-		for ($i = 0; $i < 5; $i++) {
-			$siret[] = 354.7 + $i * 10.96;
-		}
-		// FR + 2 digit key + 9 digit SIREN
-		$vat = array(247.3, 258.3, 277.9, 288.9);
-		for ($i = 0; $i < 9; $i++) {
-			$vat[] = 308.6 + $i * 10.96;
-		}
-
-		return array(
-			// Day, month, year of the start then of the end: centers
-			// The start year has little room between "/" and "au"
-			'period' => array('page' => 1, 'baseline' => 101.0, 'centers' => array(153.9, 174.9, 196.0, 224.1, 244.0, 268.0), 'year_size' => 7),
-			'sie_address' => array(1, 285.0, 570.0, 124.0, 'L', 160.0),
-			'company_name' => array(1, 285.0, 570.0, 185.5, 'rows' => array(-4.0, 4.0)),
-			'company_address' => array(1, 285.0, 570.0, 207.0, 'L', 242.0),
-			'sie_code' => array(1, 16.0, 80.0, 291.0, 'C'),
-			'dossier' => array(1, 84.0, 165.5, 291.0, 'C'),
-			'dossier_key' => array(1, 169.0, 197.0, 291.0, 'C'),
-			'period_code' => array(1, 200.0, 274.0, 291.0, 'C'),
-			'siret' => array('page' => 1, 'baseline' => 317.4, 'centers' => $siret),
-			'vat_number' => array('page' => 1, 'baseline' => 332.1, 'centers' => $vat),
-			'sign_date' => array(1, 42.0, 120.0, 474.2),
-			'sign_name' => array(1, 172.0, 229.0, 475.9, 'rows' => array(0.0, 7.0)),
-			'phone' => array(1, 63.0, 125.0, 489.0)
 		);
 	}
 }

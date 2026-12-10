@@ -1,8 +1,7 @@
 # Formulaire officiel vierge, millésime 2017
 
 Fichier publié par la Direction générale des finances publiques (impots.gouv.fr), copié sans
-modification. Le module écrit les valeurs par-dessus au moment de générer le PDF ; le fond n'est ni
-redessiné ni altéré. Il s'agit de la dernière version publiée de ce formulaire à la date de
+modification. Il sert de référence pour les cases, les codes et les libellés ; le module ne le distribue ni ne le remplit. Il s'agit de la dernière version publiée de ce formulaire à la date de
 développement du module.
 
 | Fichier | Formulaire | Source | SHA-256 |

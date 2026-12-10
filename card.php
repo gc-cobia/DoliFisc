@@ -27,7 +27,6 @@ if (!$res) {
 }
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/functions2.lib.php';
-require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
 dol_include_once('/dolifisc/class/declaration.class.php');
 dol_include_once('/dolifisc/class/consistency.class.php');
 dol_include_once('/dolifisc/lib/dolifisc.lib.php');
@@ -38,7 +37,7 @@ $id = GETPOSTINT('id');
 $ref = GETPOST('ref', 'alpha');
 $action = GETPOST('action', 'aZ09');
 $confirm = GETPOST('confirm', 'alpha');
-$hideEmpty = GETPOSTINT('hideempty');
+$showAll = GETPOSTINT('showall');
 
 dolifiscRestrict('lire');
 
@@ -101,11 +100,7 @@ if ($object->id > 0 && $action !== '' && $action !== 'create' && !in_array($acti
 	$done = null;
 	$message = '';
 
-	if ($action === 'recalculate') {
-		dolifiscRestrict('creer');
-		$done = $object->calculate($user);
-		$message = 'DoliFiscRecalculated';
-	} elseif ($action === 'savevalues') {
+	if ($action === 'recalculate' || $action === 'savevalues') {
 		dolifiscRestrict('creer');
 		$input = array();
 		foreach ($object->getForm()->getFields() as $key => $field) {
@@ -113,11 +108,16 @@ if ($object->id > 0 && $action !== '' && $action !== 'create' && !in_array($acti
 				$input[$key] = (string) GETPOST('field_'.$key, empty($field['multiline']) ? 'alphanohtml' : 'nohtml');
 			}
 		}
-		$done = $object->saveManual($user, $input);
+		// Values typed but not saved yet are kept by the calculation
+		$done = ($input || $action === 'savevalues') ? $object->saveManual($user, $input) : 1;
 		$message = 'DoliFiscSaved';
+		if ($action === 'recalculate' && $done > 0) {
+			$done = $object->calculate($user);
+			$message = 'DoliFiscRecalculated';
+		}
 	} elseif ($action === 'confirm_validate' && $confirm === 'yes') {
 		dolifiscRestrict('valider');
-		$done = $object->validate($user, $langs);
+		$done = $object->validate($user);
 		$message = 'DoliFiscValidated';
 	} elseif ($action === 'confirm_unvalidate' && $confirm === 'yes') {
 		dolifiscRestrict('valider');
@@ -135,10 +135,6 @@ if ($object->id > 0 && $action !== '' && $action !== 'create' && !in_array($acti
 		dolifiscRestrict('valider');
 		$done = $object->setFiled($user, GETPOST('date_filed', 'alphanohtml'));
 		$message = 'DoliFiscFiled';
-	} elseif ($action === 'builddoc') {
-		dolifiscRestrict('creer');
-		$done = $object->generatePdf($langs);
-		$message = 'DoliFiscPdfGenerated';
 	} elseif ($action === 'confirm_delete' && $confirm === 'yes') {
 		dolifiscRestrict('supprimer');
 		$done = $object->delete();
@@ -158,11 +154,11 @@ if ($object->id > 0 && $action !== '' && $action !== 'create' && !in_array($acti
 				foreach ($object->rounded as $rounded) {
 					$field = $fields[$rounded['field']];
 					$name = $field['line'] !== '' ? $field['line'] : $rounded['field'];
-					$parts[] = dol_escape_htmltag($name.' : '.$rounded['typed'].' -> '.DoliFiscPdf::formatAmount($rounded['value']));
+					$parts[] = dol_escape_htmltag($name.' : '.$rounded['typed'].' -> '.dolifiscAmount($rounded['value']));
 				}
 				setEventMessages($langs->trans('DoliFiscRounded', implode(' ; ', $parts)), null, 'warnings');
 			}
-			header('Location: '.$self.'?id='.((int) $object->id).($hideEmpty ? '&hideempty=1' : ''));
+			header('Location: '.$self.'?id='.((int) $object->id).($showAll ? '&showall=1' : ''));
 			exit;
 		}
 		$errorMessage($object);
@@ -181,7 +177,7 @@ if ($action === 'create') {
 }
 
 $form = new Form($db);
-llxHeader('', $langs->trans($object->id > 0 ? 'DoliFiscDeclaration' : 'DoliFiscNewDeclaration'), '', '', 0, 0, '', '', '', 'mod-dolifisc page-card');
+llxHeader('', $langs->trans($object->id > 0 ? 'DoliFiscDeclaration' : 'DoliFiscNewDeclaration'), '', '', 0, 0, array('/dolifisc/js/dolifisc.js'), array('/dolifisc/css/dolifisc.css'), '', 'mod-dolifisc page-card');
 
 if ($action === 'create') {
 	$regime = DoliFiscSettings::regime();
@@ -264,7 +260,6 @@ if ($object->id <= 0) {
 
 $definition = $object->getForm();
 $fields = $definition->getFields();
-$computed = $object->computed['computed'] ?? array();
 $values = $object->computed['values'] ?? array();
 $status = (int) $object->status;
 $editable = $status === DoliFiscDeclaration::STATUS_DRAFT && $permCreate;
@@ -279,6 +274,16 @@ if ($status === DoliFiscDeclaration::STATUS_DRAFT) {
 	}
 }
 $anomalies = $object->computed['anomalies'] ?? array();
+// The entry in the ledger is accounting data
+$permLedger = DoliFiscEntries::isAvailable($object) && $user->hasRight('accounting', 'mouvements', 'lire');
+$posted = array();
+if ($status !== DoliFiscDeclaration::STATUS_DRAFT && isModEnabled('accounting')) {
+	try {
+		$posted = (new DoliFiscEntries($db, $object))->fetchLines();
+	} catch (RuntimeException $exception) {
+		$posted = array();
+	}
+}
 
 print dol_get_fiche_head(dolifiscDeclarationPrepareHead($object), 'card', $langs->trans('DoliFiscDeclaration'), -1, $object->picto);
 
@@ -303,6 +308,28 @@ if ($action === 'validate' && $permValidate && $status === DoliFiscDeclaration::
 $linkback = '<a href="'.dol_buildpath('/dolifisc/index.php', 1).'?restore_lastsearch_values=1">'.$langs->trans('BackToList').'</a>';
 dol_banner_tab($object, 'id', $linkback, 0, 'rowid', 'ref');
 
+// Summary
+$tiles = array();
+if ($definition->summaryFields) {
+	list($gross, $deductible, $due, $credit) = $definition->summaryFields;
+	$isCredit = (int) ($values[$credit] ?? 0) > 0;
+	$tiles[] = array('', 'DoliFiscSummaryGross', (int) ($values[$gross] ?? 0));
+	$tiles[] = array('-', 'DoliFiscSummaryDeductible', (int) ($values[$deductible] ?? 0));
+	$tiles[] = array('=', $isCredit ? 'DoliFiscCredit' : 'DoliFiscSummaryDue', (int) ($values[$isCredit ? $credit : $due] ?? 0));
+} else {
+	$tiles[] = array('', 'DoliFiscCredit', (int) $object->credit_amount);
+}
+$tiles[] = array('', 'DoliFiscAmountDue', (int) $object->amount_due);
+print '<div class="dolifisc-summary">';
+foreach ($tiles as $index => $tile) {
+	if ($tile[0] !== '') {
+		print '<span class="dolifisc-sign">'.($tile[0] === '-' ? '&minus;' : '=').'</span>';
+	}
+	print '<div class="dolifisc-tile'.($index === count($tiles) - 1 ? ' dolifisc-total' : '').'"><span class="opacitymedium">'.$langs->trans($tile[1]).'</span>';
+	print '<strong>'.price($tile[2], 0, $langs, 1, -1, 0, 'EUR').'</strong></div>';
+}
+print '</div>';
+
 print '<div class="fichecenter"><div class="fichehalfleft"><div class="underbanner clearboth"></div>';
 print '<table class="border centpercent tableforfield">';
 print '<tr><td class="titlefield">'.$langs->trans('DoliFiscForm').'</td><td>'.dol_escape_htmltag($definition->number).' - '.$langs->trans($definition->label).' <span class="opacitymedium">('.$langs->trans('DoliFiscVintage', (string) $definition->vintage).')</span></td></tr>';
@@ -323,10 +350,8 @@ if ($object->date_filed) {
 print '</table></div>';
 print '<div class="fichehalfright"><div class="underbanner clearboth"></div>';
 print '<table class="border centpercent tableforfield">';
-print '<tr><td class="titlefield">'.$langs->trans('DoliFiscAmountDue').'</td><td class="amount"><strong>'.price($object->amount_due, 0, $langs, 1, -1, 0, 'EUR').'</strong></td></tr>';
-print '<tr><td>'.$langs->trans('DoliFiscCredit').'</td><td class="amount">'.price($object->credit_amount, 0, $langs, 1, -1, 0, 'EUR').'</td></tr>';
 $previous = $object->previousDeclaration(false);
-print '<tr><td>'.$langs->trans('DoliFiscPrevious').'</td><td>'.($previous ? $previous->getNomUrl(1).' '.$previous->getLibStatut(3) : '<span class="opacitymedium">'.$langs->trans('None').'</span>').'</td></tr>';
+print '<tr><td class="titlefield">'.$langs->trans('DoliFiscPrevious').'</td><td>'.($previous ? $previous->getNomUrl(1).' '.$previous->getLibStatut(3) : '<span class="opacitymedium">'.$langs->trans('None').'</span>').'</td></tr>';
 $modes = $object->computed['context']['modes'] ?? array();
 if ($modes) {
 	$parts = array();
@@ -350,9 +375,6 @@ if ($status === DoliFiscDeclaration::STATUS_DRAFT) {
 	if ($draftSources) {
 		print info_admin($langs->trans('DoliFiscWarningDraftSources'), 0, 0, 'warning');
 	}
-	foreach (DoliFiscSettings::missingInformation() as $key) {
-		print info_admin($langs->trans($key), 0, 0, 'warning');
-	}
 }
 $errorCount = 0;
 foreach ($anomalies as $anomaly) {
@@ -371,17 +393,13 @@ foreach ($object->computed['transfers'] ?? array() as $transfer) {
 // Action buttons
 print '<div class="tabsAction">';
 if ($status === DoliFiscDeclaration::STATUS_DRAFT) {
-	if ($permCreate) {
-		foreach (array('recalculate' => 'DoliFiscRecalculate', 'builddoc' => 'DoliFiscBuildDraftPdf') as $name => $label) {
-			print '<form method="POST" action="'.dol_escape_htmltag($self).'?id='.((int) $object->id).'" class="inline-block">';
-			print '<input type="hidden" name="token" value="'.newToken().'"><input type="hidden" name="action" value="'.$name.'">';
-			print '<input type="submit" class="butAction" value="'.dol_escape_htmltag($langs->transnoentities($label)).'"></form>';
-		}
-	}
 	print dolGetButtonAction($blocking ? $langs->trans('DoliFiscValidateBlocked') : '', $langs->trans('DoliFiscValidate'), 'default', $self.'?id='.$object->id.'&action=validate&token='.newToken(), '', $permValidate && !$blocking);
 	print dolGetButtonAction('', $langs->trans('DoliFiscDelete'), 'delete', $self.'?id='.$object->id.'&action=delete&token='.newToken(), '', $permDelete);
 } elseif ($status === DoliFiscDeclaration::STATUS_VALIDATED) {
-	print dolGetButtonAction('', $langs->trans('DoliFiscUnvalidate'), 'default', $self.'?id='.$object->id.'&action=unvalidate&token='.newToken(), '', $permValidate);
+	print dolGetButtonAction($posted ? $langs->trans('DoliFiscErrorEntriesExist') : '', $langs->trans('DoliFiscUnvalidate'), 'default', $self.'?id='.$object->id.'&action=unvalidate&token='.newToken(), '', $permValidate && !$posted);
+}
+if ($status !== DoliFiscDeclaration::STATUS_DRAFT && $permLedger) {
+	print dolGetButtonAction('', $langs->trans($posted ? 'DoliFiscSeeEntries' : 'DoliFiscPrepareEntries'), 'default', dol_buildpath('/dolifisc/entries.php', 1).'?id='.((int) $object->id), '', true);
 }
 print '</div>';
 
@@ -393,21 +411,81 @@ if ($status === DoliFiscDeclaration::STATUS_VALIDATED && $permValidate) {
 	print '<br><span class="opacitymedium small">'.$langs->trans('DoliFiscMarkFiledHelp').'</span></form>';
 }
 
-// Document
-print load_fiche_titre($langs->trans('DoliFiscPdfDocument'), '', '');
-print '<div class="div-table-responsive-no-min"><table class="noborder centpercent">';
-$file = $object->pdfPath();
-if (is_file($file)) {
-	$relative = dol_sanitizeFileName($object->ref).'/'.basename($file);
-	$url = DOL_URL_ROOT.'/document.php?modulepart=dolifisc&entity='.((int) $object->entity).'&file='.urlencode($relative);
-	print '<tr class="oddeven"><td>'.img_mime($file).' <a href="'.dol_escape_htmltag($url).'">'.dol_escape_htmltag(basename($file)).'</a>';
-	print ' <a href="'.dol_escape_htmltag($url.'&attachment=0').'" target="_blank" rel="noopener">'.img_picto($langs->trans('Preview'), 'eye').'</a></td>';
-	print '<td class="right">'.dol_print_size((int) dol_filesize($file)).'</td><td class="right">'.dol_print_date(dol_filemtime($file), 'dayhour', 'tzuser').'</td></tr>';
-} else {
-	print '<tr class="oddeven"><td><span class="opacitymedium">'.$langs->trans('DoliFiscNoPdf').'</span></td></tr>';
+// Boxes, frame by frame
+$link = $showAll ? 'DoliFiscHideEmptyLines' : 'DoliFiscShowAllLines';
+$toggle = '<a href="'.dol_escape_htmltag($self).'?id='.((int) $object->id).($showAll ? '' : '&showall=1').'">'.$langs->trans($link).'</a>';
+print load_fiche_titre($langs->trans('DoliFiscBoxes'), $toggle, '');
+
+if ($editable) {
+	print '<form method="POST" action="'.dol_escape_htmltag($self).'?id='.((int) $object->id).($showAll ? '&showall=1' : '').'">';
+	print '<input type="hidden" name="token" value="'.newToken().'">';
+	print '<div class="opacitymedium marginbottomonly">'.$langs->trans('DoliFiscManualHelp').'</div>';
 }
-print '</table></div>';
-print '<div class="opacitymedium small marginbottomonly">'.$langs->trans('DoliFiscNoTeletransmission').'</div>';
+
+$sections = $definition->getSections();
+// The two columns of frame A of the CA3
+$columns = isset($sections['taxed'], $sections['untaxed']) ? array('taxed' => '<div class="dolifisc-columns">', 'untaxed' => '</div>') : array();
+foreach ($sections as $section => $sectionLabel) {
+	// A line of the form: one box, or a base and its tax
+	$rows = array();
+	$hasBase = false;
+	foreach ($fields as $key => $field) {
+		if ($field['section'] !== $section) {
+			continue;
+		}
+		$last = count($rows) - 1;
+		if ($field['column'] === 'tax' && $last >= 0 && isset($rows[$last]['base']) && !isset($rows[$last]['value']) && $fields[$rows[$last]['base']]['line'] === $field['line']) {
+			$rows[$last]['value'] = $key;
+			continue;
+		}
+		$hasBase = $hasBase || $field['column'] === 'base';
+		$rows[] = array($field['column'] === 'base' ? 'base' : 'value' => $key);
+	}
+
+	$hidden = 0;
+	$lines = '';
+	foreach ($rows as $row) {
+		$empty = (bool) $definition->mainFields;
+		foreach ($row as $key) {
+			$empty = $empty && dolifiscIsEmptyBox($object, (string) $key) && !in_array((string) $key, $definition->mainFields, true);
+		}
+		$hidden += $empty ? 1 : 0;
+		$field = $fields[$row['base'] ?? $row['value']];
+		$isTotal = !empty($field['formula']) && $field['section'] !== 'taxes';
+		$lines .= '<tr class="oddeven'.($empty ? ' dolifisc-empty' : '').($isTotal ? ' dolifisc-formula' : '').'">';
+		$lines .= '<td class="nowraponall"><strong>'.dol_escape_htmltag($field['line']).'</strong></td>';
+		$lines .= '<td>'.dolifiscFieldLabel(isset($row['base'], $row['value']) ? array_merge($field, array('column' => '')) : $field).'</td>';
+		$lines .= '<td class="center opacitymedium">'.dol_escape_htmltag($field['code']).'</td>';
+		if ($hasBase) {
+			$lines .= isset($row['base']) ? dolifiscBoxCell($object, (string) $row['base'], $fields[$row['base']], $editable) : '<td></td>';
+		}
+		$lines .= isset($row['value']) ? dolifiscBoxCell($object, (string) $row['value'], $fields[$row['value']], $editable) : '<td></td>';
+		$lines .= '</tr>';
+	}
+	if (!$rows) {
+		continue;
+	}
+
+	print isset($columns[$section]) && $section === 'taxed' ? $columns[$section] : '';
+	print '<div class="div-table-responsive-no-min"><table class="noborder centpercent dolifisc-boxes'.($showAll ? ' dolifisc-all' : '').'">';
+	print '<tr class="liste_titre"><td class="width50">'.$langs->trans('DoliFiscColumnLine').'</td><td>'.$langs->trans($sectionLabel).'</td>';
+	print '<td class="center width50">'.$langs->trans('DoliFiscColumnCode').'</td>';
+	print ($hasBase ? '<td class="right dolifisc-column">'.$langs->trans('DoliFiscColumnBase').'</td>' : '').'<td class="right dolifisc-column">'.$langs->trans($hasBase ? 'DoliFiscColumnTax' : 'DoliFiscColumnValue').'</td></tr>';
+	print $lines;
+	if ($hidden && !$showAll) {
+		$more = $hidden === 1 ? $langs->trans('DoliFiscEmptyLine') : $langs->trans('DoliFiscEmptyLines', (string) $hidden);
+		print '<tr class="dolifisc-more"><td colspan="'.($hasBase ? 5 : 4).'"><a href="'.dol_escape_htmltag($self).'?id='.((int) $object->id).'&showall=1" data-hide="'.dol_escape_htmltag($langs->transnoentities('DoliFiscHideEmptyLines')).'">'.$more.'</a></td></tr>';
+	}
+	print '</table></div>';
+	print isset($columns[$section]) && $section === 'untaxed' ? $columns[$section] : '';
+}
+
+if ($editable) {
+	// The first button is the one of the Enter key
+	print '<div class="dolifisc-bar"><button type="submit" name="action" value="savevalues" class="button button-save">'.$langs->trans('DoliFiscSaveValues').'</button>';
+	print '<button type="submit" name="action" value="recalculate" class="button">'.$langs->trans('DoliFiscRecalculate').'</button></div>';
+	print '</form>';
+}
 
 // Consistency with the accounting
 // The totals of the VAT accounts are accounting data
@@ -424,108 +502,6 @@ if (isModEnabled('accounting') && $user->hasRight('accounting', 'mouvements', 'l
 		}
 		print '</table></div><div class="opacitymedium small marginbottomonly">'.$langs->trans('DoliFiscConsistencyHelp').'</div>';
 	}
-}
-
-// Boxes, frame by frame
-$toggle = '<a href="'.dol_escape_htmltag($self).'?id='.((int) $object->id).($hideEmpty ? '' : '&hideempty=1').'">'.$langs->trans($hideEmpty ? 'DoliFiscShowAllLines' : 'DoliFiscHideEmptyLines').'</a>';
-print load_fiche_titre($langs->trans('DoliFiscBoxes'), $toggle, '');
-
-if ($editable) {
-	print '<form method="POST" action="'.dol_escape_htmltag($self).'?id='.((int) $object->id).($hideEmpty ? '&hideempty=1' : '').'">';
-	print '<input type="hidden" name="token" value="'.newToken().'"><input type="hidden" name="action" value="savevalues">';
-	print '<div class="opacitymedium marginbottomonly">'.$langs->trans('DoliFiscManualHelp').'</div>';
-}
-
-$detailUrl = dol_buildpath('/dolifisc/detail.php', 1).'?id='.((int) $object->id).'&line=';
-foreach ($definition->getSections() as $section => $sectionLabel) {
-	$rows = '';
-	foreach ($fields as $key => $field) {
-		if ($field['section'] !== $section) {
-			continue;
-		}
-		$key = (string) $key;
-		$type = $field['type'];
-		$manual = DoliFiscCalculator::hasManual($object->manual, $key) ? $object->manual[$key] : null;
-		$isString = $type === 'text' || $type === 'number';
-		$value = $values[$key] ?? ($isString ? '' : 0);
-		$auto = $computed[$key] ?? ($isString ? '' : 0);
-		if ($hideEmpty && $type !== 'check' && empty($value) && empty($auto) && $manual === null) {
-			continue;
-		}
-
-		$rows .= '<tr class="oddeven" data-field="'.dol_escape_htmltag($key).'">';
-		$rows .= '<td class="nowraponall"><strong>'.dol_escape_htmltag($field['line']).'</strong></td>';
-		$rows .= '<td>'.dolifiscFieldLabel($field).'</td>';
-		$rows .= '<td class="center opacitymedium">'.dol_escape_htmltag($field['code']).'</td>';
-
-		// Computed value
-		$rows .= '<td class="right nowraponall">';
-		if ($type === 'amount') {
-			$text = DoliFiscPdf::formatAmount((int) $auto);
-			if (!empty($field['source'])) {
-				$text = '<a href="'.dol_escape_htmltag($detailUrl.urlencode((string) $field['source'][0])).'" title="'.dol_escape_htmltag($langs->trans('DoliFiscSeeDetail')).'">'.$text.'</a>';
-			}
-			$rows .= $text;
-		} elseif ($type === 'check') {
-			$rows .= $langs->trans($auto ? 'Yes' : 'No');
-		} elseif ($type === 'number') {
-			$rows .= dol_escape_htmltag(DoliFiscPdf::formatNumber((string) $auto));
-		} else {
-			$rows .= dol_escape_htmltag((string) $auto);
-		}
-		$rows .= '</td>';
-
-		// Manual entry
-		$rows .= '<td class="right">';
-		if ($editable) {
-			$name = 'field_'.dol_escape_htmltag($key);
-			if ($type === 'check') {
-				$rows .= '<select name="'.$name.'" class="flat">';
-				foreach (array('' => 'DoliFiscAutomatic', '1' => 'Yes', '0' => 'No') as $option => $optionLabel) {
-					$isSelected = $manual === null ? (string) $option === '' : (string) $option === (string) (int) $manual;
-					$rows .= '<option value="'.$option.'"'.($isSelected ? ' selected' : '').'>'.$langs->trans($optionLabel).'</option>';
-				}
-				$rows .= '</select>';
-			} elseif (!empty($field['multiline'])) {
-				$rows .= '<textarea name="'.$name.'" class="flat quatrevingtpercent" rows="3" maxlength="1000">'.dol_escape_htmltag((string) $manual, 0, 1).'</textarea>';
-			} elseif ($type === 'text') {
-				$max = (int) ($field['max'] ?? 20);
-				$rows .= '<input type="text" name="'.$name.'" class="flat '.($max > 20 ? 'minwidth200' : 'maxwidth100').'" maxlength="'.$max.'" value="'.dol_escape_htmltag((string) $manual).'">';
-			} else {
-				$rows .= '<input type="text" name="'.$name.'" class="flat maxwidth100 right" value="'.dol_escape_htmltag((string) $manual).'" inputmode="decimal">';
-			}
-		} elseif ($manual !== null) {
-			$rows .= $type === 'check' ? $langs->trans($manual ? 'Yes' : 'No') : dol_escape_htmltag((string) $manual);
-		}
-		$rows .= '</td>';
-
-		// Value written on the form
-		$rows .= '<td class="right nowraponall'.($manual !== null ? ' warning' : '').'">';
-		if ($type === 'amount') {
-			$rows .= '<strong class="dolifisc-value">'.DoliFiscPdf::formatAmount((int) $value).'</strong>';
-		} elseif ($type === 'check') {
-			$rows .= $langs->trans($value ? 'Yes' : 'No');
-		} elseif ($type === 'number') {
-			$rows .= dol_escape_htmltag(DoliFiscPdf::formatNumber((string) $value));
-		} else {
-			$rows .= dol_nl2br(dol_escape_htmltag((string) $value, 0, 1));
-		}
-		$rows .= '</td></tr>';
-	}
-	if ($rows === '') {
-		continue;
-	}
-	print '<div class="div-table-responsive"><table class="noborder centpercent">';
-	print '<tr class="liste_titre"><td class="width50">'.$langs->trans('DoliFiscColumnLine').'</td><td>'.$langs->trans($sectionLabel).'</td>';
-	print '<td class="center width50">'.$langs->trans('DoliFiscColumnCode').'</td><td class="right width100">'.$langs->trans('DoliFiscColumnComputed').'</td>';
-	print '<td class="right width150">'.$langs->trans('DoliFiscColumnManual').'</td><td class="right width100">'.$langs->trans('DoliFiscColumnValue').'</td></tr>';
-	print $rows;
-	print '</table></div>';
-}
-
-if ($editable) {
-	print '<div class="center margintoponly"><input type="submit" class="button button-save" value="'.dol_escape_htmltag($langs->transnoentities('DoliFiscSaveValues')).'"></div>';
-	print '</form>';
 }
 
 llxFooter();
