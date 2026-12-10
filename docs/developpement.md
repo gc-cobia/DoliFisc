@@ -50,6 +50,15 @@ dev/lab/down.sh                  # arrête le labo depuis n'importe quel environ
 
 `seed` ne crée les données qu'une fois : après une modification de `seed.php`, repartir d'un labo neuf (`dev/lab/up.sh --reset`, qui efface le labo). `http` suppose un labo fraîchement passé par `integration`. Après les tests, `dev/lab/var/log/php-error.log` doit être vide.
 
+### Vérification des pages dans un navigateur
+
+```bash
+dev/setup/fetch-tools.sh browser                  # une fois : Chromium sans interface, dans dev/tools/
+dev/lab/browse.sh custom/dolifisc/index.php       # capture dans dev/lab/var/screenshots/ (labo lancé)
+```
+
+`browse.sh` ouvre la page connecté en administrateur et signale les erreurs JavaScript, les requêtes en échec et les nouvelles erreurs PHP. Il peut aussi cliquer, remplir des champs et enchaîner des pages : `dev/lab/browse.sh --help`. Attention aux captures d'un labo qui contient une base de production importée : elles montrent des données réelles.
+
 ### Vérification visuelle des positions
 
 ```bash
