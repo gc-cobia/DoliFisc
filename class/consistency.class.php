@@ -37,7 +37,7 @@ class DoliFiscConsistency
 		$sql .= " GROUP BY numero_compte";
 		$resql = $db->query($sql);
 		if (!$resql) {
-			dol_syslog(__METHOD__.' '.$db->lasterror(), LOG_ERR);
+			dol_syslog(__METHOD__.': unable to read the accounting entries', LOG_ERR);
 			return null;
 		}
 		$collected = 0.0;

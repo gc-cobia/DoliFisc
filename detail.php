@@ -101,7 +101,7 @@ foreach ($permThirdparty ? array('facture' => 'facture', 'facture_fourn' => 'fac
 	$sql .= " AND f.entity IN (".$db->sanitize(getEntity($type === 'facture' ? 'invoice' : 'supplier_invoice', 0)).")";
 	$resql = $db->query($sql);
 	if (!$resql) {
-		dol_syslog('dolifisc detail.php '.$db->lasterror(), LOG_ERR);
+		dol_syslog('dolifisc detail.php: unable to read the third parties', LOG_ERR);
 	}
 	while ($resql && ($obj = $db->fetch_object($resql))) {
 		$thirdparties[$type][(int) $obj->rowid] = array((int) $obj->socid, $obj->nom);

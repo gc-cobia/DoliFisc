@@ -83,14 +83,15 @@ class DoliFiscDeclaration extends CommonObject
 	}
 
 	/**
-	 * The detail of a database error goes to the log, the user gets a translated message.
+	 * The user gets a translated message. The detail of the error is not logged here: Dolibarr's query()
+	 * already does it.
 	 *
 	 * @param string $method Calling method
 	 * @return int -1
 	 */
 	private function databaseError($method)
 	{
-		dol_syslog($method.' '.$this->db->lasterror(), LOG_ERR);
+		dol_syslog($method.': database error', LOG_ERR);
 		$this->error = 'DoliFiscErrorDatabase';
 		return -1;
 	}
@@ -393,7 +394,7 @@ class DoliFiscDeclaration extends CommonObject
 		$sql .= " AND status = ".self::STATUS_DRAFT;
 		$resql = $this->db->query($sql);
 		if (!$resql) {
-			dol_syslog(__METHOD__.' '.$this->db->lasterror(), LOG_ERR);
+			dol_syslog(__METHOD__.': unable to look for an existing draft', LOG_ERR);
 			return '?';
 		}
 		$obj = $this->db->fetch_object($resql);
@@ -535,9 +536,9 @@ class DoliFiscDeclaration extends CommonObject
 			}
 			$carry = $this->carryOverValues();
 		} catch (RuntimeException $exception) {
-			// A translation key, with an optional number, or the text of a database error
-			dol_syslog(__METHOD__.' '.$exception->getMessage().' '.$exception->getCode(), LOG_ERR);
-			$known = strpos($exception->getMessage(), 'DoliFiscError') === 0;
+			// A translation key, with an optional number, or the text of a database error, which is not logged
+			$known = preg_match('/^DoliFiscError[A-Za-z]+$/D', $exception->getMessage()) === 1;
+			dol_syslog(__METHOD__.': '.($known ? $exception->getMessage().' '.((int) $exception->getCode()) : 'unable to collect the data'), LOG_ERR);
 			$this->error = $known ? $exception->getMessage() : 'DoliFiscErrorDatabase';
 			$this->errors = ($known && $exception->getCode()) ? array((string) $exception->getCode()) : array();
 			return -1;
@@ -994,7 +995,9 @@ class DoliFiscDeclaration extends CommonObject
 				$draft ? $langs->transnoentitiesnoconv('DoliFiscDraftWatermark') : ''
 			);
 		} catch (Exception $exception) {
-			dol_syslog(__METHOD__.' '.$exception->getMessage(), LOG_ERR);
+			// Free text: no line break or control character (C0, C1, U+2028, U+2029), limited length
+			$reason = preg_replace('/(?:[\x00-\x1F\x7F]|\xC2[\x80-\x9F]|\xE2\x80[\xA8\xA9])+/', ' ', $exception->getMessage());
+			dol_syslog(__METHOD__.': '.dol_substr((string) $reason, 0, 200), LOG_ERR);
 			$this->error = 'DoliFiscErrorPdf';
 			return -1;
 		}
